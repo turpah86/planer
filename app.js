@@ -632,7 +632,72 @@ async function createNewGroup() {
   showToast('Группа создана!');
   await loadUserData();
 }
+function renderBudgetCategoriesSelect() {
+  const typeEl = document.getElementById('tx-type');
+  const sel = document.getElementById('tx-category');
+  if (!typeEl || !sel) return;
+  const type = typeEl.value;
+  const filtered = state.categories.filter(c => c.type === type);
+  sel.innerHTML = filtered.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+}
 
+function renderBudget() {
+  renderBudgetCategoriesSelect();
+  const monthPrefix = state.selectedDate.slice(0, 7);
+  const scoped = state.transactions.filter(t => {
+    const matchScope = state.budgetScope === 'group'
+      ? (state.group && t.group_id === state.group.id)
+      : !t.group_id;
+    return matchScope && (t.tx_date || '').startsWith(monthPrefix);
+  });
+
+  let inc = 0;
+  let exp = 0;
+  scoped.forEach(t => {
+    const val = Number(t.amount) || 0;
+    if (t.tx_type === 'income') inc += val;
+    else exp += val;
+  });
+
+  const bBal = document.getElementById('budget-balance-val') || document.getElementById('budget-balance');
+  const bInc = document.getElementById('budget-income-val') || document.getElementById('budget-income');
+  const bExp = document.getElementById('budget-expense-val') || document.getElementById('budget-expense');
+  if (bBal) bBal.textContent = `${(inc - exp).toLocaleString('ru-RU')} ₽`;
+  if (bInc) bInc.textContent = `+${inc.toLocaleString('ru-RU')} ₽`;
+  if (bExp) bExp.textContent = `-${exp.toLocaleString('ru-RU')} ₽`;
+
+  const listEl = document.getElementById('transactions-list');
+  if (!listEl) return;
+  if (!scoped.length) {
+    listEl.innerHTML = `<div class="muted">Операций за этот месяц пока нет.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = scoped.map(t => `
+    <div class="tx-item" data-id="${t.id}">
+      <div>
+        <strong>${t.category}</strong>
+        <div class="muted" style="margin:0;">${t.tx_date}${t.note ? ` • ${t.note}` : ''}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <strong class="${t.tx_type === 'income' ? 'income-text' : 'expense-text'}">
+          ${t.tx_type === 'income' ? '+' : '-'}${Number(t.amount).toLocaleString('ru-RU')} ₽
+        </strong>
+        <button type="button" class="mini-icon-btn danger">✕</button>
+      </div>
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('.tx-item').forEach(el => {
+    const id = el.dataset.id;
+    el.querySelector('button').addEventListener('click', async () => {
+      state.transactions = state.transactions.filter(x => x.id !== id);
+      saveCache();
+      renderBudget();
+      await sb.from('transactions').delete().eq('id', id);
+    });
+  });
+}
 async function inviteMemberByEmail() {
   const inp = document.getElementById('invite-member-email') || document.getElementById('invite-email');
   const email = (inp ? inp.value.trim().toLowerCase() : '');
