@@ -264,12 +264,17 @@ async function loadUserData(silent = false) {
     const { data: memRows } = await sb.from('group_members').select('group_id, role').eq('user_id', state.user.id);
 
     if (memRows && memRows.length > 0) {
-      const gid = memRows[0].group_id;
-      const { data: grp } = await sb.from('groups').select('*').eq('id', gid).maybeSingle();
-      state.group = grp ? { ...grp, my_role: memRows[0].role } : null;
+      const gids = memRows.map(m => m.group_id);
+      const { data: grps } = await sb.from('groups').select('*').in('id', gids);
+      state.allGroups = (grps || []).map(g => ({
+        ...g,
+        my_role: memRows.find(m => m.group_id === g.id)?.role || 'editor'
+      }));
+      const savedGid = localStorage.getItem('planer_active_group_id');
+      state.group = state.allGroups.find(g => g.id === savedGid) || state.allGroups[0] || null;
 
       if (state.group) {
-        const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', gid);
+        const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', state.group.id);
         const userIds = (allMem || []).map(m => m.user_id);
         const { data: profs } = userIds.length
           ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
@@ -280,6 +285,7 @@ async function loadUserData(silent = false) {
         }));
       }
     } else {
+      state.allGroups = [];
       state.group = null;
       state.members = [];
     }
@@ -1265,6 +1271,26 @@ function renderBudget() {
   });
 }
 
+async function selectActiveGroup(gid) {
+  const target = (state.allGroups || []).find(g => g.id === gid);
+  if (!target) return;
+  state.group = target;
+  localStorage.setItem('planer_active_group_id', gid);
+
+  const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', gid);
+  const userIds = (allMem || []).map(m => m.user_id);
+  const { data: profs } = userIds.length
+    ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
+    : { data: [] };
+
+  state.members = (allMem || []).map(m => ({
+    ...m,
+    profile: (profs || []).find(p => p.id === m.user_id) || { full_name: 'Участник', email: '' }
+  }));
+  saveCache();
+  renderAll();
+}
+
 function renderGroup() {
   const noGroup = document.getElementById('no-group-box');
   const activeGroup = document.getElementById('active-group-box');
@@ -1278,6 +1304,53 @@ function renderGroup() {
 
   noGroup.classList.add('hidden');
   activeGroup.classList.remove('hidden');
+
+  let switcherBox = document.getElementById('my-groups-switcher');
+  if (!switcherBox) {
+    switcherBox = document.createElement('div');
+    switcherBox.id = 'my-groups-switcher';
+    switcherBox.style.marginBottom = '14px';
+    switcherBox.style.paddingBottom = '12px';
+    switcherBox.style.borderBottom = '1px solid var(--border)';
+    activeGroup.insertBefore(switcherBox, activeGroup.firstChild);
+  }
+
+  const groupsList = state.allGroups || [state.group];
+  switcherBox.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">Мои группы (${groupsList.length})</strong>
+      <button type="button" id="btn-create-extra-group" class="btn-secondary btn-xs">+ Новая группа</button>
+    </div>
+    <div class="chips-grid" style="margin-bottom:0;">
+      ${groupsList.map(g => {
+        const adm = g.owner_id === state.user?.id || g.my_role === 'admin';
+        return `<button type="button" class="chip ${g.id === state.group.id ? 'active' : ''}" data-gid="${g.id}">
+          ${adm ? '👑' : '👤'} ${g.name}
+        </button>`;
+      }).join('')}
+    </div>
+  `;
+
+  switcherBox.querySelectorAll('button[data-gid]').forEach(btn => {
+    btn.addEventListener('click', () => selectActiveGroup(btn.dataset.gid));
+  });
+  document.getElementById('btn-create-extra-group').addEventListener('click', async () => {
+    const name = prompt('Название новой группы:');
+    if (!name || !name.trim()) return;
+    const inviteCode = Math.random().toString(36).substring(2, 10);
+    const { data: grp, error } = await sb.from('groups').insert({
+      name: name.trim(),
+      owner_id: state.user.id,
+      invite_code: inviteCode
+    }).select().single();
+    if (!error && grp) {
+      await sb.from('group_members').insert({ group_id: grp.id, user_id: state.user.id, role: 'admin' });
+      localStorage.setItem('planer_active_group_id', grp.id);
+      showToast('Новая группа создана!');
+      await loadUserData();
+    }
+  });
+
   const gTitle = document.getElementById('group-title-display');
   const rBadge = document.getElementById('my-group-role-badge');
   const invCtrl = document.getElementById('admin-invite-controls');
@@ -1331,18 +1404,28 @@ function renderGroup() {
         <div class="muted" style="margin:0;">${m.profile?.email || ''} • ${m.role}</div>
       </div>
       ${isAdmin && m.user_id !== state.user.id ? `<button type="button" class="btn-danger btn-xs" data-mid="${m.id}">Удалить</button>` : ''}
+      ${!isAdmin && m.user_id === state.user.id ? `<button type="button" class="btn-danger btn-xs" data-leave="${m.id}">Выйти</button>` : ''}
     </div>
   `).join('');
 
   list.querySelectorAll('button[data-mid]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const mid = btn.dataset.mid;
-      await sb.from('group_members').delete().eq('id', mid);
+      await sb.from('group_members').delete().eq('id', btn.dataset.mid);
       showToast('Участник удален');
+      await selectActiveGroup(state.group.id);
+    });
+  });
+
+  list.querySelectorAll('button[data-leave]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await sb.from('group_members').delete().eq('id', btn.dataset.leave);
+      localStorage.removeItem('planer_active_group_id');
+      showToast('Вы вышли из группы');
       await loadUserData();
     });
   });
 }
+
 
 function renderThemePills() {
   const box = document.getElementById('settings-theme-pills');
