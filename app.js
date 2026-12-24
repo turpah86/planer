@@ -1291,10 +1291,23 @@ async function selectActiveGroup(gid) {
   renderAll();
 }
 
-function renderGroup() {
+async function renderGroup() {
   const noGroup = document.getElementById('no-group-box');
   const activeGroup = document.getElementById('active-group-box');
   if (!noGroup || !activeGroup) return;
+
+  if (!state.group && state.user) {
+    const { data: gm } = await sb.from('group_members').select('group_id, role').eq('user_id', state.user.id);
+    if (gm && gm.length > 0) {
+      const { data: grps } = await sb.from('groups').select('*').in('id', gm.map(x => x.group_id));
+      if (grps && grps.length > 0) {
+        state.allGroups = grps.map(g => ({ ...g, my_role: gm.find(x => x.group_id === g.id)?.role || 'editor' }));
+        const savedId = localStorage.getItem('planer_active_group_id');
+        state.group = state.allGroups.find(g => g.id === savedId) || state.allGroups[0];
+        return selectActiveGroup(state.group.id);
+      }
+    }
+  }
 
   if (!state.group) {
     noGroup.classList.remove('hidden');
