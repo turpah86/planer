@@ -242,6 +242,7 @@ async function loadUserData() {
     if (wRes.data) state.wellnessLogs = wRes.data;
     if (txRes.data) state.transactions = txRes.data;
 
+    await loadFocusGoals();
     showScreen('app-screen');
     await renderGroup();
     saveCache();
@@ -790,7 +791,7 @@ async function createFocusGoalModal() {
     daily_qty,
     pack_price,
     target_amount,
-    current_amount: 0
+    current_amount
   };
 
   state.focusGoals.push(newGoal);
@@ -981,6 +982,7 @@ function renderFocusSection() {
 }
 
 function renderHabits() {
+  renderFocusSection();
   const active = state.habits.filter(h => h.is_active !== false);
   const matrix = document.getElementById('habits-matrix');
   if (matrix) {
