@@ -791,8 +791,31 @@ function renderBudget() {
   if (document.getElementById('budget-income-val')) document.getElementById('budget-income-val').textContent = `${inc.toLocaleString('ru-RU')} ₽`;
   if (document.getElementById('budget-expense-val')) document.getElementById('budget-expense-val').textContent = `${exp.toLocaleString('ru-RU')} ₽`;
   const list = document.getElementById('transactions-list');
-  if (list) list.innerHTML = scoped.length ? scoped.map(t => `<div class="tx-item"><div><strong>${t.category}</strong><div class="muted">${t.tx_date}</div></div><strong class="${t.tx_type === 'income' ? 'income-text' : 'expense-text'}">${t.tx_type === 'income' ? '+' : '-'}${Number(t.amount).toLocaleString('ru-RU')} ₽</strong></div>`).join('') : '<div class="muted">Операций нет.</div>';
+  if (!list) return;
+  list.innerHTML = scoped.length ? scoped.map(t => `
+    <div class="tx-item" data-id="${t.id}">
+      <div>
+        <strong>${t.category}</strong>
+        <div class="muted" style="margin:0;">${t.tx_date}${t.note ? ` • ${t.note}` : ''}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <strong class="${t.tx_type === 'income' ? 'income-text' : 'expense-text'}">${t.tx_type === 'income' ? '+' : '-'}${Number(t.amount).toLocaleString('ru-RU')} ₽</strong>
+        <button type="button" class="mini-icon-btn danger tx-del" title="Удалить">✕</button>
+      </div>
+    </div>
+  `).join('') : '<div class="muted">Операций нет.</div>';
+
+  list.querySelectorAll('.tx-del').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.closest('.tx-item').dataset.id;
+      state.transactions = state.transactions.filter(x => x.id !== id);
+      saveCache();
+      renderBudget();
+      await sb.from('transactions').delete().eq('id', id);
+    });
+  });
 }
+
 
 function renderSettings() {
   if (state.profile) {
