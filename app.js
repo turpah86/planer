@@ -1511,5 +1511,7 @@ function exportBackupCsv() {
   URL.revokeObjectURL(url);
   showToast('Резервная копия выгружена');
 }
+window.selectAppTheme = applyTheme;
+window.setBudgetScope = switchBudgetScope;
 
 document.addEventListener('DOMContentLoaded', initApp);
