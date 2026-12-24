@@ -740,6 +740,209 @@ function renderTasksList() {
   });
 }
 
+state.focusGoals = state.focusGoals || [];
+
+async function loadFocusGoals() {
+  if (!state.user) return;
+  const { data } = await sb.from('focus_goals').select('*').order('created_at', { ascending: true });
+  if (data) {
+    state.focusGoals = data;
+    saveCache();
+  }
+}
+
+async function createFocusGoalModal() {
+  const typeChoice = prompt('Выберите тип цели (введите цифру):\n1 — 🚭 Отказ от привычки / сигарет (счетчик дней и экономии)\n2 — 💰 Накопить сумму (копилка в ₽)\n3 — 🔥 Серия дней подряд (10 000 шагов, без сахара и др.)', '1');
+  if (!typeChoice) return;
+  const goal_type = typeChoice.trim() === '2' ? 'save' : (typeChoice.trim() === '3' ? 'streak' : 'quit');
+
+  const defaultTitle = goal_type === 'quit' ? 'Бросить курить' : (goal_type === 'save' ? 'Накопить на цель' : '10 000 шагов каждый день');
+  const title = prompt('Название цели:', defaultTitle);
+  if (!title || !title.trim()) return;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  let start_date = todayIso;
+  let daily_qty = 0, pack_price = 0, target_amount = 0;
+
+  if (goal_type === 'quit') {
+    const dIn = prompt('Дата начала отказа (ГГГГ-ММ-ДД):', todayIso);
+    if (dIn) start_date = dIn.trim();
+    daily_qty = Number(prompt('Сколько сигарет в день вы обычно курили? (например, 15):', '15') || 0);
+    pack_price = Number(prompt('Цена одной пачки (20 шт.) в рублях (например, 220):', '220') || 0);
+  } else if (goal_type === 'save') {
+    target_amount = Number(prompt('Какую сумму нужно накопить (в ₽)?', '50000') || 0);
+  } else {
+    const dIn = prompt('Дата старта серии (ГГГГ-ММ-ДД):', todayIso);
+    if (dIn) start_date = dIn.trim();
+  }
+
+  const newGoal = {
+    id: crypto.randomUUID(),
+    user_id: state.user.id,
+    goal_type,
+    title: title.trim(),
+    start_date,
+    daily_qty,
+    pack_price,
+    target_amount,
+    current_amount: 0
+  };
+
+  state.focusGoals.push(newGoal);
+  saveCache();
+  renderHabits();
+  const { error } = await sb.from('focus_goals').insert(newGoal);
+  if (error) showToast('Ошибка сохранения цели: ' + error.message);
+  else showToast('Цель добавлена в Фокус!');
+}
+
+function renderFocusSection() {
+  const habitsTab = document.getElementById('tab-habits');
+  if (!habitsTab) return;
+
+  let box = document.getElementById('focus-goals-container');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'focus-goals-container';
+    box.className = 'card';
+    box.style.marginBottom = '16px';
+    habitsTab.insertBefore(box, habitsTab.firstChild);
+  }
+
+  const todayMs = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z').getTime();
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <div>
+        <h3 style="margin:0;">🎯 Мои цели и фокус</h3>
+        <div class="muted" style="margin:2px 0 0;">Автоподсчет прогресса, чистых дней и экономии</div>
+      </div>
+      <button type="button" id="btn-add-focus-goal" class="btn-primary btn-sm">+ Цель</button>
+    </div>
+    ${state.focusGoals.length === 0 ? '<div class="muted">Нажмите «+ Цель», чтобы запустить счетчик отказа от курения, копилку или серию дней.</div>' : ''}
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      ${state.focusGoals.map(g => {
+        if (g.goal_type === 'save') {
+          const cur = Number(g.current_amount) || 0;
+          const trg = Math.max(1, Number(g.target_amount) || 1);
+          const pct = Math.min(100, Math.round((cur / trg) * 100));
+          return `
+            <div class="habit-row-card" data-fgid="${g.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong>💰 ${g.title}</strong>
+                <button type="button" class="mini-icon-btn danger fg-del">✕</button>
+              </div>
+              <div style="font-size:14px;margin-bottom:6px;">Накоплено: <strong>${cur.toLocaleString('ru-RU')} ₽</strong> из ${trg.toLocaleString('ru-RU')} ₽ (${pct}%)</div>
+              <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
+                <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
+              </div>
+              <button type="button" class="btn-secondary btn-xs fg-deposit">+ Пополнить копилку</button>
+            </div>
+          `;
+        }
+
+        const startMs = new Date((g.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
+        const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
+        const milestones =;
+        const nextMilestone = milestones.find(m => m > days) || (days + 30);
+        const pct = Math.min(100, Math.round((days / nextMilestone) * 100));
+
+        if (g.goal_type === 'quit') {
+          const notSmoked = Math.round(days * (Number(g.daily_qty) || 0));
+          const savedRub = Math.round((notSmoked / 20) * (Number(g.pack_price) || 0));
+          return `
+            <div class="habit-row-card" data-fgid="${g.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong>🚭 ${g.title}</strong>
+                <button type="button" class="mini-icon-btn danger fg-del">✕</button>
+              </div>
+              <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                <div><span class="muted">Чистых дней:</span> <strong>${days} дн.</strong></div>
+                <div><span class="muted">Не выкурено:</span> <strong>${notSmoked} шт.</strong></div>
+                <div><span class="muted">Сэкономлено:</span> <strong class="income-text">+${savedRub.toLocaleString('ru-RU')} ₽</strong></div>
+              </div>
+              <div style="font-size:12px;margin-bottom:4px;" class="muted">До рубежа ${nextMilestone} дн. (${pct}%)</div>
+              <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
+                <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
+              </div>
+              <div class="btn-row" style="margin-top:0;">
+                ${savedRub > 0 ? `<button type="button" class="btn-secondary btn-xs fg-to-budget" data-rub="${savedRub}">💸 В доход бюджета (+${savedRub} ₽)</button>` : ''}
+                <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сбросить серию</button>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="habit-row-card" data-fgid="${g.id}">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong>🔥 ${g.title}</strong>
+              <button type="button" class="mini-icon-btn danger fg-del">✕</button>
+            </div>
+            <div style="font-size:14px;margin-bottom:6px;">Серия подряд: <strong>${days} дн.</strong> • Цель: ${nextMilestone} дн. (${pct}%)</div>
+            <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
+              <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
+            </div>
+            <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сбросить серию</button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-add-focus-goal')?.addEventListener('click', createFocusGoalModal);
+
+  box.querySelectorAll('.habit-row-card').forEach(card => {
+    const fg = state.focusGoals.find(x => x.id === card.dataset.fgid);
+    if (!fg) return;
+
+    card.querySelector('.fg-del')?.addEventListener('click', async () => {
+      if (!confirm(`Удалить цель «${fg.title}»?`)) return;
+      state.focusGoals = state.focusGoals.filter(x => x.id !== fg.id);
+      saveCache();
+      renderHabits();
+      await sb.from('focus_goals').delete().eq('id', fg.id);
+    });
+
+    card.querySelector('.fg-reset')?.addEventListener('click', async () => {
+      if (!confirm('Сбросить счетчик дней на сегодняшнюю дату?')) return;
+      fg.start_date = new Date().toISOString().slice(0, 10);
+      saveCache();
+      renderHabits();
+      await sb.from('focus_goals').update({ start_date: fg.start_date }).eq('id', fg.id);
+    });
+
+    card.querySelector('.fg-deposit')?.addEventListener('click', async () => {
+      const add = Number(prompt('Сколько рублей добавить в копилку?', '1000') || 0);
+      if (!add) return;
+      fg.current_amount = (Number(fg.current_amount) || 0) + add;
+      saveCache();
+      renderHabits();
+      await sb.from('focus_goals').update({ current_amount: fg.current_amount }).eq('id', fg.id);
+    });
+
+    card.querySelector('.fg-to-budget')?.addEventListener('click', async (e) => {
+      const rub = Number(e.target.dataset.rub || 0);
+      if (!rub) return;
+      const tx = {
+        id: crypto.randomUUID(),
+        user_id: state.user.id,
+        group_id: null,
+        tx_type: 'income',
+        amount: rub,
+        category: 'Подработка',
+        note: `Экономия: ${fg.title}`,
+        tx_date: new Date().toISOString().slice(0, 10)
+      };
+      state.transactions.unshift(tx);
+      saveCache();
+      renderBudget();
+      showToast(`+${rub.toLocaleString('ru-RU')} ₽ записано в личный бюджет!`);
+      await sb.from('transactions').insert(tx);
+    });
+  });
+}
+
 function renderHabits() {
   const active = state.habits.filter(h => h.is_active !== false);
   const matrix = document.getElementById('habits-matrix');
