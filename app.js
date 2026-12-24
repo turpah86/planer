@@ -687,6 +687,99 @@ function renderTasksList() {
   if (document.getElementById('day-tasks-summary')) document.getElementById('day-tasks-summary').textContent = `Выполнено ${doneCount} из ${dayTasks.length} задач`;
   const ring = document.getElementById('day-ring-circle');
   if (ring) ring.style.strokeDashoffset = 163.36 - (pct / 100) * 163.36;
+    // Мини-сводка КБЖУ, Привычек и Целей на главной странице
+  const summaryCard = document.getElementById('day-ring-percent')?.closest('.card');
+  if (summaryCard) {
+    let miniStrip = document.getElementById('planner-focus-mini-strip');
+    if (!miniStrip) {
+      miniStrip = document.createElement('div');
+      miniStrip.id = 'planner-focus-mini-strip';
+      miniStrip.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);cursor:pointer;';
+      miniStrip.title = 'Нажмите, чтобы открыть раздел Фокус';
+      miniStrip.addEventListener('click', () => switchNavTab('habits'));
+      summaryCard.appendChild(miniStrip);
+    }
+
+    // 1. КБЖУ за выбранный день
+    const dayFood = (state.foodLogs || []).filter(f => f.log_date === state.selectedDate);
+    const eatenKcal = Math.round(dayFood.reduce((s, x) => s + (Number(x.kcal) || 0), 0));
+    const normKcal = state.kbjuTarget?.kcal || 2000;
+    const kcalPct = Math.min(100, Math.round((eatenKcal / normKcal) * 100));
+
+    // 2. Привычки за выбранную неделю
+    const actHabits = (state.habits || []).filter(h => h.is_active !== false);
+    const totalSlots = actHabits.length * 7;
+    let doneSlots = 0;
+    if (totalSlots > 0) {
+      for (let i = 0; i < 7; i++) {
+        const dIso = addDays(state.weekStart, i);
+        doneSlots += (state.habitLogs || []).filter(l => l.log_date === dIso && actHabits.some(h => h.id === l.habit_id)).length;
+      }
+    }
+    const habPct = totalSlots ? Math.round((doneSlots / totalSlots) * 100) : 0;
+
+    // 3. Первая активная цель из Фокуса
+    const topGoal = (state.focusGoals || []).find(g => g.user_id === state.user?.id) || (state.focusGoals || []);
+    let goalVal = 'Нет цели', goalSub = '+ Добавить', goalPct = 0;
+    if (topGoal) {
+      if (topGoal.goal_type === 'save') {
+        const cur = Number(topGoal.current_amount) || 0;
+        const trg = Math.max(1, Number(topGoal.target_amount) || 1);
+        goalPct = Math.min(100, Math.round((cur / trg) * 100));
+        goalVal = `${goalPct}%`;
+        goalSub = `${cur.toLocaleString('ru-RU')} ₽`;
+      } else if (topGoal.goal_type === 'weight') {
+        const sW = Number(topGoal.daily_qty) || 0, tW = Number(topGoal.target_amount) || 0, cW = Number(topGoal.current_amount) || sW;
+        const diff = Math.abs(sW - tW) || 1;
+        const done = sW > tW ? Math.max(0, sW - cW) : Math.max(0, cW - sW);
+        goalPct = Math.min(100, Math.round((done / diff) * 100));
+        goalVal = `${cW} кг`;
+        goalSub = `цель ${tW} кг`;
+      } else {
+        const todayMs = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z').getTime();
+        const startMs = new Date((topGoal.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
+        const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
+        const ms =;
+        const nextM = ms.find(m => m > days) || (days + 30);
+        goalPct = Math.min(100, Math.round((days / nextM) * 100));
+        goalVal = `${days} дн.`;
+        goalSub = topGoal.goal_type === 'quit' ? `+${Math.round(((days * (Number(topGoal.daily_qty) || 0)) / 20) * (Number(topGoal.pack_price) || 0))} ₽` : topGoal.title;
+      }
+    }
+
+    const makeMiniRing = (p, color) => {
+      const r = 16, circ = 2 * Math.PI * r, off = circ - (p / 100) * circ;
+      return `<svg width="40" height="40" viewBox="0 0 40 40" style="transform:rotate(-90deg);flex-shrink:0;">
+        <circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--border)" stroke-width="4"/>
+        <circle cx="20" cy="20" r="${r}" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="${circ}" stroke-dashoffset="${off}" stroke-linecap="round"/>
+      </svg>`;
+    };
+
+    miniStrip.innerHTML = `
+      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+        ${makeMiniRing(kcalPct, eatenKcal > normKcal ? '#ef4444' : 'var(--accent)')}
+        <div style="min-width:0;">
+          <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🥗 ${eatenKcal}</div>
+          <div class="muted" style="font-size:10px;margin:0;">из ${normKcal} ккал</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+        ${makeMiniRing(habPct, '#10b981')}
+        <div style="min-width:0;">
+          <div style="font-size:11px;font-weight:700;">✨ ${habPct}%</div>
+          <div class="muted" style="font-size:10px;margin:0;">привычки</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+        ${makeMiniRing(goalPct, '#f59e0b')}
+        <div style="min-width:0;">
+          <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎯 ${goalVal}</div>
+          <div class="muted" style="font-size:10px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${goalSub}</div>
+        </div>
+      </div>
+    `;
+  }
+
 
   let filtered = dayTasks;
   if (state.taskFilter === 'personal') filtered = dayTasks.filter(t => !t.group_id);
@@ -787,10 +880,16 @@ async function createFocusGoalModal() {
     const dIn = prompt('Дата старта серии (ГГГГ-ММ-ДД):', todayIso);
     if (dIn) start_date = dIn.trim();
   }
+  let group_id = null;
+  if (state.group) {
+    const shareChoice = prompt(`Показывать прогресс по этой цели участникам группы «${state.group.name}»?\n1 — 🔒 Только мне (лично)\n2 — 👥 Да, показывать группе`, '2');
+    if (shareChoice && shareChoice.trim() === '2') group_id = state.group.id;
+  }
 
   const newGoal = {
     id: crypto.randomUUID(),
     user_id: state.user.id,
+    group_id,
     goal_type,
     title: title.trim(),
     start_date,
@@ -822,6 +921,32 @@ function renderFocusSection() {
   }
 
   const todayMs = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z').getTime();
+  const myGoals = state.focusGoals.filter(g => g.user_id === state.user.id);
+  const groupGoals = state.group ? state.focusGoals.filter(g => g.group_id === state.group.id) : [];
+
+  const formatGoalSummary = (g) => {
+    if (g.goal_type === 'save') {
+      const cur = Number(g.current_amount) || 0;
+      const trg = Math.max(1, Number(g.target_amount) || 1);
+      return `💰 ${g.title}: <strong>${cur.toLocaleString('ru-RU')} / ${trg.toLocaleString('ru-RU')} ₽</strong> (${Math.min(100, Math.round((cur / trg) * 100))}%)`;
+    }
+    if (g.goal_type === 'weight') {
+      const startW = Number(g.daily_qty) || 0;
+      const targetW = Number(g.target_amount) || 0;
+      const curW = Number(g.current_amount) || startW;
+      const diff = (curW - startW).toFixed(1);
+      const sign = Number(diff) > 0 ? '+' : '';
+      return `⚖️ ${g.title}: <strong>${curW} кг</strong> (${sign}${diff} кг от старта, цель ${targetW} кг)`;
+    }
+    const startMs = new Date((g.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
+    const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
+    if (g.goal_type === 'quit') {
+      const notSmoked = Math.round(days * (Number(g.daily_qty) || 0));
+      const savedRub = Math.round((notSmoked / 20) * (Number(g.pack_price) || 0));
+      return `🚭 ${g.title}: <strong>${days} дн.</strong> без срыва • экономия <strong class="income-text">+${savedRub.toLocaleString('ru-RU')} ₽</strong>`;
+    }
+    return `🔥 ${g.title}: серия <strong>${days} дн.</strong> подряд`;
+  };
 
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -831,9 +956,10 @@ function renderFocusSection() {
       </div>
       <button type="button" id="btn-add-focus-goal" class="btn-primary btn-sm">+ Цель</button>
     </div>
-    ${state.focusGoals.length === 0 ? '<div class="muted">Нажмите «+ Цель», чтобы запустить счетчик отказа от курения, копилку или серию дней.</div>' : ''}
+    ${myGoals.length === 0 ? '<div class="muted">Нажмите «+ Цель», чтобы запустить счетчик отказа от курения, копилку, вес или серию дней.</div>' : ''}
     <div style="display:flex;flex-direction:column;gap:12px;">
-      ${state.focusGoals.map(g => {
+      ${myGoals.map(g => {
+        const scopeBadge = g.group_id ? '<span class="badge" style="font-size:11px;">👥 В группе</span>' : '<span class="muted" style="font-size:11px;">🔒 Лично</span>';
         if (g.goal_type === 'save') {
           const cur = Number(g.current_amount) || 0;
           const trg = Math.max(1, Number(g.target_amount) || 1);
@@ -841,18 +967,21 @@ function renderFocusSection() {
           return `
             <div class="habit-row-card" data-fgid="${g.id}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <strong>💰 ${g.title}</strong>
+                <div><strong>💰 ${g.title}</strong> ${scopeBadge}</div>
                 <button type="button" class="mini-icon-btn danger fg-del">✕</button>
               </div>
               <div style="font-size:14px;margin-bottom:6px;">Накоплено: <strong>${cur.toLocaleString('ru-RU')} ₽</strong> из ${trg.toLocaleString('ru-RU')} ₽ (${pct}%)</div>
               <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
                 <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
               </div>
-              <button type="button" class="btn-secondary btn-xs fg-deposit">+ Пополнить копилку</button>
+              <div class="btn-row" style="margin-top:0;">
+                <button type="button" class="btn-secondary btn-xs fg-deposit">+ Пополнить копилку</button>
+                ${state.group ? `<button type="button" class="btn-ghost btn-xs fg-toggle-group">${g.group_id ? '🔒 Скрыть от группы' : '👥 Показать группе'}</button>` : ''}
+              </div>
             </div>
           `;
         }
-                if (g.goal_type === 'weight') {
+        if (g.goal_type === 'weight') {
           const startW = Number(g.daily_qty) || 0;
           const targetW = Number(g.target_amount) || 0;
           const curW = Number(g.current_amount) || startW;
@@ -863,21 +992,24 @@ function renderFocusSection() {
           return `
             <div class="habit-row-card" data-fgid="${g.id}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <strong>⚖️ ${g.title}</strong>
+                <div><strong>⚖️ ${g.title}</strong> ${scopeBadge}</div>
                 <button type="button" class="mini-icon-btn danger fg-del">✕</button>
               </div>
               <div style="font-size:14px;margin-bottom:6px;">Сейчас: <strong>${curW} кг</strong> → Цель: <strong>${targetW} кг</strong> (осталось ${leftW} кг • ${pct}%)</div>
               <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
                 <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
               </div>
-              <button type="button" class="btn-secondary btn-xs fg-weigh">⚖️ Записать новый вес</button>
+              <div class="btn-row" style="margin-top:0;">
+                <button type="button" class="btn-secondary btn-xs fg-weigh">⚖️ Записать новый вес</button>
+                ${state.group ? `<button type="button" class="btn-ghost btn-xs fg-toggle-group">${g.group_id ? '🔒 Скрыть от группы' : '👥 Показать группе'}</button>` : ''}
+              </div>
             </div>
           `;
         }
-        
+
         const startMs = new Date((g.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
         const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
-        const milestones = [3, 7, 14, 21, 30, 60, 90, 180, 365];
+        const milestones =;
         const nextMilestone = milestones.find(m => m > days) || (days + 30);
         const pct = Math.min(100, Math.round((days / nextMilestone) * 100));
 
@@ -887,7 +1019,7 @@ function renderFocusSection() {
           return `
             <div class="habit-row-card" data-fgid="${g.id}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <strong>🚭 ${g.title}</strong>
+                <div><strong>🚭 ${g.title}</strong> ${scopeBadge}</div>
                 <button type="button" class="mini-icon-btn danger fg-del">✕</button>
               </div>
               <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
@@ -900,8 +1032,9 @@ function renderFocusSection() {
                 <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
               </div>
               <div class="btn-row" style="margin-top:0;">
-                ${savedRub > 0 ? `<button type="button" class="btn-secondary btn-xs fg-to-budget" data-rub="${savedRub}">💸 В доход бюджета (+${savedRub} ₽)</button>` : ''}
-                <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сбросить серию</button>
+                ${savedRub > 0 ? `<button type="button" class="btn-secondary btn-xs fg-to-budget" data-rub="${savedRub}">💸 В доход (+${savedRub} ₽)</button>` : ''}
+                ${state.group ? `<button type="button" class="btn-ghost btn-xs fg-toggle-group">${g.group_id ? '🔒 Скрыть' : '👥 В группу'}</button>` : ''}
+                <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сброс</button>
               </div>
             </div>
           `;
@@ -910,19 +1043,41 @@ function renderFocusSection() {
         return `
           <div class="habit-row-card" data-fgid="${g.id}">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <strong>🔥 ${g.title}</strong>
+              <div><strong>🔥 ${g.title}</strong> ${scopeBadge}</div>
               <button type="button" class="mini-icon-btn danger fg-del">✕</button>
             </div>
             <div style="font-size:14px;margin-bottom:6px;">Серия подряд: <strong>${days} дн.</strong> • Цель: ${nextMilestone} дн. (${pct}%)</div>
             <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
               <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
             </div>
-            <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сбросить серию</button>
+            <div class="btn-row" style="margin-top:0;">
+              ${state.group ? `<button type="button" class="btn-ghost btn-xs fg-toggle-group">${g.group_id ? '🔒 Скрыть от группы' : '👥 Показать группе'}</button>` : ''}
+              <button type="button" class="btn-ghost btn-xs fg-reset">🔄 Сбросить серию</button>
+            </div>
           </div>
         `;
       }).join('')}
     </div>
+
+    ${groupGoals.length > 0 ? `
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+        <h4 style="margin:0 0 8px;">🏆 Достижения группы «${state.group.name}»</h4>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${groupGoals.map(g => {
+            const mem = (state.members || []).find(m => m.user_id === g.user_id);
+            const author = g.user_id === state.user.id ? `${state.profile?.full_name || 'Вы'} (Вы)` : (mem?.profile?.full_name || 'Участник группы');
+            return `
+              <div class="settings-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
+                <span class="badge" style="font-size:11px;">👤 ${author}</span>
+                <div style="font-size:13px;">${formatGoalSummary(g)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
   `;
+
 
   document.getElementById('btn-add-focus-goal')?.addEventListener('click', createFocusGoalModal);
 
