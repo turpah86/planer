@@ -1076,3 +1076,13 @@ textarea:focus,
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   z-index: 100;
 }
+
+#admin-invite-controls .inline-add {
+  flex-wrap: wrap;
+}
+#admin-invite-controls .inline-add input[type="email"] {
+  flex: 1 1 100%;
+}
+#admin-invite-controls .inline-add .ctrl-select {
+  flex: 1;
+}
