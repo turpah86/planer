@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="olive">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#5f7a44" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Планер 2027" />
+  <title>Планер 2027 — Задачи, Привычки и Бюджет</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 1. ЭКРАН ВХОДА И РЕГИСТРАЦИИ -->
+  <section id="auth-screen" class="screen center-screen">
+    <div class="card auth-card">
+      <div class="brand-badge">2027</div>
+      <h1>Планер и Бюджет</h1>
+      <p class="subtitle">Синхронизация между iPhone, Android и ПК</p>
+
+      <div class="tabs-pill" id="auth-tabs">
+        <button type="button" class="pill-btn active" data-mode="login">Вход</button>
+        <button type="button" class="pill-btn" data-mode="register">Регистрация</button>
+      </div>
+
+      <form id="auth-form" class="stack">
+        <label class="field">
+          <span>Email (логин)</span>
+          <input type="email" id="auth-email" required placeholder="name@example.com" autocomplete="email" />
+        </label>
+        <label class="field">
+          <span>Пароль (минимум 6 символов)</span>
+          <input type="password" id="auth-password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+        </label>
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary btn-block">Войти</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 2. СТАРТОВАЯ АНКЕТА (ОНБОРДИНГ) -->
+  <section id="onboarding-screen" class="screen center-screen hidden">
+    <div class="card onboarding-card">
+      <div class="step-indicator" id="onboarding-step-label">Шаг 1 из 3</div>
+      <div class="progress-bar"><div id="onboarding-progress-fill" class="progress-fill" style="width: 33%"></div></div>
+
+      <!-- Шаг 1: Профиль и пространство -->
+      <div class="onboarding-step" data-step="1">
+        <h2>Знакомство и режим работы</h2>
+        <p class="subtitle">Настроим ваш профиль перед запуском</p>
+        <div class="stack">
+          <label class="field">
+            <span>Ваше имя (будет видно в общих делах и бюджете)</span>
+            <input type="text" id="ob-name" placeholder="Например: Алексей" />
+          </label>
+          <div class="field">
+            <span>Как планируете пользоваться?</span>
+            <label class="radio-card">
+              <input type="radio" name="ob-space" value="personal" checked />
+              <div>
+                <strong>Только для себя (Личный)</strong>
+                <small>Все задачи, привычки и бюджет доступны только на ваших устройствах</small>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="ob-space" value="create_group" />
+              <div>
+                <strong>Создать группу «Семья» (Администратор)</strong>
+                <small>Сможете пригласить партнера и вести общий семейный бюджет в ₽</small>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="ob-space" value="join_group" />
+              <div>
+                <strong>Вступить в существующую группу по коду</strong>
+                <small>Если администратор уже прислал вам 6-значный код</small>
+              </div>
+            </label>
+          </div>
+          <label class="field hidden" id="ob-invite-wrap">
+            <span>Код приглашения</span>
+            <input type="text" id="ob-invite-code" maxlength="8" placeholder="Например: A7B9K2" style="text-transform: uppercase;" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Шаг 2: Конструктор привычек -->
+      <div class="onboarding-step hidden" data-step="2">
+        <h2>Трекер привычек</h2>
+        <p class="subtitle">Выберите готовые привычки или добавьте свои</p>
+        <div id="ob-habits-presets" class="chips-grid"></div>
+        <div class="inline-input-row">
+          <input type="text" id="ob-custom-habit" placeholder="Своя привычка (например: Зарядка)" />
+          <button type="button" id="ob-add-habit-btn" class="btn btn-secondary">+</button>
+        </div>
+      </div>
+
+      <!-- Шаг 3: Категории бюджета (₽) и правила -->
+      <div class="onboarding-step hidden" data-step="3">
+        <h2>Бюджет (₽) и правила</h2>
+        <p class="subtitle">Отметьте нужные категории расходов</p>
+        <div id="ob-categories-presets" class="chips-grid"></div>
+        <div class="inline-input-row">
+          <input type="text" id="ob-custom-cat" placeholder="Своя категория расходов" />
+          <button type="button" id="ob-add-cat-btn" class="btn btn-secondary">+</button>
+        </div>
+
+        <div class="stack" style="margin-top: 14px;">
+          <label class="toggle-row">
+            <span>Автоперенос невыполненных задач на следующий день</span>
+            <input type="checkbox" id="ob-auto-carry" checked />
+          </label>
+          <div class="field">
+            <span>Тема оформления</span>
+            <div class="tabs-pill">
+              <button type="button" class="pill-btn active" data-ob-theme="olive">Оливковая</button>
+              <button type="button" class="pill-btn" data-ob-theme="dark">Темная</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="onboarding-actions">
+        <button type="button" id="ob-prev-btn" class="btn btn-ghost hidden">Назад</button>
+        <button type="button" id="ob-next-btn" class="btn btn-primary">Далее</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. ОСНОВНОЕ ПРИЛОЖЕНИЕ -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Верхняя шапка -->
+    <header class="top-bar">
+      <div>
+        <div class="top-title" id="header-title">Планер 2027</div>
+        <div class="top-sub" id="header-subtitle">Загрузка...</div>
+      </div>
+      <div class="top-actions">
+        <span id="sync-dot" class="sync-dot online" title="Синхронизация активна"></span>
+        <button type="button" id="theme-toggle-btn" class="icon-btn" title="Сменить тему">🌓</button>
+      </div>
+    </header>
+
+    <!-- Контент вкладок -->
+    <main class="main-content">
+      <!-- ВКЛАДКА 1: НЕДЕЛЯ И ЗАДАЧИ -->
+      <section id="tab-planner" class="tab-view">
+        <div class="card week-nav-card">
+          <button type="button" id="prev-week-btn" class="icon-btn">◀</button>
+          <div class="week-label-box">
+            <strong id="week-range-label">28 дек — 3 янв 2027</strong>
+            <small id="week-month-label">Январь 2027 · Неделя 1</small>
+          </div>
+          <button type="button" id="next-week-btn" class="icon-btn">▶</button>
+        </div>
+
+        <!-- Дашборд прогресса недели -->
+        <div class="card stats-hero-card">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 36 36" class="circular-chart">
+              <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <path id="week-ring-path" class="circle" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <text x="18" y="20.35" class="percentage" id="week-ring-text">0%</text>
+            </svg>
+          </div>
+          <div class="stats-summary">
+            <div class="stat-line"><span>Всего задач:</span><strong id="stat-total-tasks">0</strong></div>
+            <div class="stat-line"><span>Выполнено:</span><strong id="stat-done-tasks">0</strong></div>
+            <div class="stat-line"><span>Осталось:</span><strong id="stat-left-tasks">0</strong></div>
+            <button type="button" id="carry-over-btn" class="btn btn-sm btn-secondary hidden">Перенести невыполненные на сегодня</button>
+          </div>
+        </div>
+
+        <!-- Переключатель контекста (Личное / Общее) -->
+        <div id="planner-scope-tabs" class="tabs-pill hidden">
+          <button type="button" class="pill-btn active" data-scope="personal">Личные дела</button>
+          <button type="button" class="pill-btn" data-scope="group">Общие дела группы</button>
+        </div>
+
+        <!-- Цели недели -->
+        <div class="card">
+          <div class="card-header">
+            <h3>🎯 Цели недели</h3>
+          </div>
+          <div id="weekly-goals-list" class="task-list"></div>
+          <form id="add-goal-form" class="inline-input-row">
+            <input type="text" id="new-goal-input" placeholder="Добавить цель недели..." required />
+            <button type="submit" class="btn btn-primary">+</button>
+          </form>
+        </div>
+
+        <!-- Карточки дней Пн-Вс -->
+        <div id="days-container" class="stack"></div>
+      </section>
+
+      <!-- ВКЛАДКА 2: ПРИВЫЧКИ И СОСТОЯНИЕ -->
+      <section id="tab-habits" class="tab-view hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3>🔥 Трекер привычек за неделю</h3>
+            <span id="habits-week-pct" class="badge">0%</span>
+          </div>
+          <div class="table-scroll">
+            <table class="habits-table" id="habits-matrix"></table>
+          </div>
+          <form id="add-habit-form" class="inline-input-row" style="margin-top: 12px;">
+            <input type="text" id="new-habit-input" placeholder="Новая привычка..." required />
+            <button type="submit" class="btn btn-primary">+</button>
+          </form>
+        </div>
+
+        <!-- Трекер сна и настроения -->
+        <div class="card">
+          <div class="card-header">
+            <h3>🌿 Состояние и сон</h3>
+            <input type="date" id="wellness-date" class="date-picker-sm" />
+          </div>
+          <div class="stack">
+            <label class="field">
+              <span>Качество сна: <strong id="sleep-val-label">8</strong> / 10</span>
+              <input type="range" id="sleep-range" min="1" max="10" value="8" />
+            </label>
+            <label class="field">
+              <span>Настроение: <strong id="mood-val-label">8</strong> / 10</span>
+              <input type="range" id="mood-range" min="1" max="10" value="8" />
+            </label>
+            <label class="field">
+              <span>Заметка / рефлексия дня</span>
+              <textarea id="wellness-note" rows="2" placeholder="Главное впечатление или мысль дня..."></textarea>
+            </label>
+            <button type="button" id="save-wellness-btn" class="btn btn-primary btn-block">Сохранить состояние</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 3: БЮДЖЕТ (₽) -->
+      <section id="tab-budget" class="tab-view hidden">
+        <div id="budget-scope-tabs" class="tabs-pill hidden">
+          <button type="button" class="pill-btn active" data-bscope="personal">Личный бюджет (₽)</button>
+          <button type="button" class="pill-btn" data-bscope="group">Семейный бюджет (₽)</button>
+        </div>
+
+        <div class="card budget-summary-card">
+          <div class="month-selector-row">
+            <label for="budget-month-select">Месяц 2027:</label>
+            <select id="budget-month-select"></select>
+          </div>
+          <div class="budget-kpis">
+            <div class="kpi-box income">
+              <small>Доходы</small>
+              <strong id="kpi-income">0 ₽</strong>
+            </div>
+            <div class="kpi-box expense">
+              <small>Расходы</small>
+              <strong id="kpi-expense">0 ₽</strong>
+            </div>
+            <div class="kpi-box balance">
+              <small>Остаток</small>
+              <strong id="kpi-balance">0 ₽</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Быстрое добавление операции -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Добавить операцию (₽)</h3>
+          </div>
+          <form id="add-tx-form" class="stack">
+            <div class="tabs-pill" id="tx-type-tabs">
+              <button type="button" class="pill-btn active" data-txtype="expense">Расход (-)</button>
+              <button type="button" class="pill-btn" data-txtype="income">Доход (+)</button>
+            </div>
+            <div class="two-cols">
+              <label class="field">
+                <span>Сумма, ₽</span>
+                <input type="number" id="tx-amount" step="1" min="1" required placeholder="1500" />
+              </label>
+              <label class="field">
+                <span>Дата</span>
+                <input type="date" id="tx-date" required />
+              </label>
+            </div>
+            <label class="field">
+              <span>Категория</span>
+              <select id="tx-category" required></select>
+            </label>
+            <label class="field">
+              <span>Комментарий</span>
+              <input type="text" id="tx-comment" placeholder="Необязательно" />
+            </label>
+            <button type="submit" id="tx-submit-btn" class="btn btn-primary btn-block">Записать</button>
+          </form>
+        </div>
+
+        <!-- История операций -->
+        <div class="card">
+          <div class="card-header">
+            <h3>История за месяц</h3>
+          </div>
+          <div id="transactions-list" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 4: ГРУППА / АДМИН-ПАНЕЛЬ И НАСТРОЙКИ -->
+      <section id="tab-admin" class="tab-view hidden">
+        <!-- Блок управления группой -->
+        <div class="card" id="group-admin-card">
+          <div class="card-header">
+            <h3>👥 Группа и доступ</h3>
+            <span id="my-role-badge" class="badge">Личный</span>
+          </div>
+
+          <!-- Если группы ещё нет -->
+          <div id="no-group-box" class="stack">
+            <p class="subtitle">Создайте семейную группу, чтобы вести общий бюджет в ₽ и общие списки задач, или вступите по коду.</p>
+            <div class="inline-input-row">
+              <input type="text" id="new-group-name" placeholder="Название (например: Семья)" value="Семейный планер" />
+              <button type="button" id="create-group-btn" class="btn btn-primary">Создать</button>
+            </div>
+            <div class="inline-input-row">
+              <input type="text" id="join-code-input" placeholder="Код приглашения" style="text-transform: uppercase;" />
+              <button type="button" id="join-group-btn" class="btn btn-secondary">Вступить</button>
+            </div>
+          </div>
+
+          <!-- Если группа есть -->
+          <div id="has-group-box" class="stack hidden">
+            <div class="invite-banner">
+              <div>
+                <small>Группа: <strong id="group-title-label">Семья</strong></small><br />
+                <span>Код приглашения: <strong id="group-invite-code" class="code-text">------</strong></span>
+              </div>
+              <button type="button" id="copy-invite-btn" class="btn btn-sm btn-secondary">Копировать</button>
+            </div>
+
+            <!-- Форма добавления по Email (видна только админу) -->
+            <form id="admin-add-member-form" class="stack hidden">
+              <h4>Добавить участника по Email</h4>
+              <div class="inline-input-row">
+                <input type="email" id="admin-member-email" placeholder="user@example.com" required />
+                <select id="admin-member-role">
+                  <option value="editor">Редактор</option>
+                  <option value="viewer">Только просмотр</option>
+                  <option value="admin">Админ</option>
+                </select>
+                <button type="submit" class="btn btn-primary">+</button>
+              </div>
+            </form>
+
+            <h4>Участники группы</h4>
+            <div id="group-members-list" class="members-list"></div>
+          </div>
+        </div>
+
+        <!-- Личные настройки -->
+        <div class="card">
+          <div class="card-header">
+            <h3>⚙️ Настройки профиля</h3>
+          </div>
+          <div class="stack">
+            <div class="stat-line"><span>Аккаунт:</span><strong id="profile-email-label">—</strong></div>
+            <label class="field">
+              <span>Отображаемое имя</span>
+              <div class="inline-input-row">
+                <input type="text" id="settings-name-input" />
+                <button type="button" id="save-name-btn" class="btn btn-secondary">Ок</button>
+              </div>
+            </label>
+            <label class="toggle-row">
+              <span>Автоперенос невыполненных задач</span>
+              <input type="checkbox" id="settings-auto-carry" />
+            </label>
+            <button type="button" id="logout-btn" class="btn btn-danger btn-block">Выйти из аккаунта</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Нижняя панель навигации под палец -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-item active" data-tab="planner">
+        <span class="nav-icon">📅</span>
+        <span>Планер</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="habits">
+        <span class="nav-icon">✅</span>
+        <span>Привычки</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="budget">
+        <span class="nav-icon">💰</span>
+        <span>Бюджет ₽</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="admin">
+        <span class="nav-icon">👥</span>
+        <span>Доступ</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
