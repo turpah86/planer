@@ -374,6 +374,7 @@ function bindEvents() {
     }
   });
 
+  on('quick-theme-btn', 'click', cycleTheme);
   on('theme-cycle-btn', 'click', cycleTheme);
   on('open-settings-btn', 'click', () => switchTab('settings'));
 
@@ -633,662 +634,24 @@ async function createNewGroup() {
 }
 
 async function inviteMemberByEmail() {
-  const inp = document.getElementById('invite-email');
+  const inp = document.getElementById('invite-member-email') || document.getElementById('invite-email');
   const email = (inp ? inp.value.trim().toLowerCase() : '');
-  const role = document.getElementById('invite-role')?.value || 'editor';
-  if (!email) {
-    showToast('Введите Email участника');
-    return;
-  }
+  const role = (document.getElementById('invite-member-role') || document.getElementById('invite-role'))?.value || 'editor';
+  if (!email) return showToast('Введите Email участника');
 
   const { data: found } = await sb.from('profiles').select('id, full_name').ilike('email', email).maybeSingle();
-  if (!found) {
-    showToast('Пользователь с таким Email еще не зарегистрировался');
-    return;
-  }
+  if (!found) return showToast('Пользователь с таким Email еще не зарегистрировался');
 
   const { error } = await sb.from('group_members').insert({
     group_id: state.group.id,
     user_id: found.id,
     role
   });
-
-  if (error) {
-    showToast('Ошибка добавления: ' + error.message);
-    return;
-  }
+  if (error) return showToast('Ошибка добавления: ' + error.message);
 
   if (inp) inp.value = '';
   showToast(`${found.full_name} добавлен в группу!`);
-  await loadUserData();
-}
-
-async function saveProfileSettings() {
-  const full_name = document.getElementById('settings-name')?.value.trim() || '';
-  const auto_carryover = document.getElementById('settings-carryover')?.checked !== false;
-  const reminder_minutes = Number(document.getElementById('settings-reminder-min')?.value || 15);
-
-  state.profile = { ...state.profile, full_name, auto_carryover, reminder_minutes, theme: state.theme };
-  saveCache();
-  renderHeader();
-  showToast('Настройки сохранены');
-
-  await sb.from('profiles').update({
-    full_name,
-    auto_carryover,
-    reminder_minutes,
-    theme: state.theme
-  }).eq('id', state.user.id);
-}
-
-async function addHabitFromSettings() {
-  const inp = document.getElementById('settings-new-habit');
-  const title = inp ? inp.value.trim() : '';
-  if (!title) return;
-  const habit = {
-    id: crypto.randomUUID(),
-    user_id: state.user.id,
-    title,
-    icon: '✨',
-    is_active: true
-  };
-  state.habits.push(habit);
-  if (inp) inp.value = '';
-  saveCache();
-  renderSettings();
-  renderHabits();
-  const { error } = await sb.from('habits').insert(habit);
-  if (error) showToast('Ошибка добавления привычки: ' + error.message);
-}
-
-async function addCategoryFromSettings() {
-  const inp = document.getElementById('settings-new-cat');
-  const name = inp ? inp.value.trim() : '';
-  const type = document.getElementById('settings-new-cat-type')?.value || 'expense';
-  if (!name) return;
-  state.categories.push({ name, type });
-  if (inp) inp.value = '';
-  saveCache();
-  renderSettings();
-  renderBudgetCategoriesSelect();
-  await sb.from('profiles').update({ budget_categories: state.categories }).eq('id', state.user.id);
-}
-
-async function changeUserPassword() {
-  const inp = document.getElementById('settings-new-password');
-  const pw = inp ? inp.value : '';
-  if (pw.length < 6) {
-    showToast('Пароль должен быть не менее 6 символов');
-    return;
-  }
-  const { error } = await sb.auth.updateUser({ password: pw });
-  if (error) showToast('Ошибка: ' + error.message);
-  else {
-    if (inp) inp.value = '';
-    showToast('Пароль успешно изменен');
-  }
-}
-
-async function logoutUser() {
-  localStorage.removeItem(CACHE_KEY);
-  await sb.auth.signOut();
-  location.reload();
-}
-
-function switchTab(tabId) {
-  document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
-  document.querySelectorAll('.bottom-nav .nav-item').forEach(b => b.classList.remove('active'));
-  const view = document.getElementById(`tab-${tabId}`) || document.getElementById(`view-${tabId}`);
-  if (view) view.classList.add('active');
-  const nav = document.querySelector(`.bottom-nav .nav-item[data-tab="${tabId}"]`);
-  if (nav) nav.classList.add('active');
-}
-
-// Экспортируем все возможные имена функций для inline onclick в index.html
-window.switchNavTab = switchTab;
-window.switchTab = switchTab;
-window.cycleTheme = cycleTheme;
-window.applyTheme = applyTheme;
-window.changeWeek = changeWeek;
-window.setTaskFilter = setTaskFilter;
-window.toggleTaskScope = toggleTaskScope;
-window.triggerMentionList = triggerMentionList;
-window.createTask = createTask;
-window.handleAddTask = createTask;
-window.addWeeklyGoal = addWeeklyGoal;
-window.saveWellness = saveWellness;
-window.handleSaveWellness = saveWellness;
-window.switchBudgetScope = switchBudgetScope;
-window.addTransaction = addTransaction;
-window.handleAddTransaction = addTransaction;
-window.createNewGroup = createNewGroup;
-window.inviteMemberByEmail = inviteMemberByEmail;
-window.handleInviteMember = inviteMemberByEmail;
-window.saveProfileSettings = saveProfileSettings;
-window.addHabitFromSettings = addHabitFromSettings;
-window.addCategoryFromSettings = addCategoryFromSettings;
-window.exportBackupCsv = exportBackupCsv;
-window.changeUserPassword = changeUserPassword;
-window.logoutUser = logoutUser;
-
-function initOnboarding() {
-  const selectedHabits = new Set(['Вода 2 литра', 'Спорт / Зарядка', 'Чтение 20 мин']);
-
-  const chipsBox = document.getElementById('ob-habits-chips');
-  if (chipsBox) {
-    chipsBox.innerHTML = PRESET_HABITS.map(h => `
-      <button type="button" class="chip ${selectedHabits.has(h.title) ? 'active' : ''}" data-title="${h.title}">
-        ${h.icon} ${h.title}
-      </button>
-    `).join('');
-
-    chipsBox.querySelectorAll('.chip').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const t = btn.dataset.title;
-        if (selectedHabits.has(t)) selectedHabits.delete(t);
-        else selectedHabits.add(t);
-        btn.classList.toggle('active');
-      });
-    });
-  }
-
-  on('ob-add-custom-habit', 'click', () => {
-    const inp = document.getElementById('ob-custom-habit');
-    const val = inp ? inp.value.trim() : '';
-    if (!val) return;
-    selectedHabits.add(val);
-    if (chipsBox) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chip active';
-      btn.textContent = `✨ ${val}`;
-      chipsBox.appendChild(btn);
-    }
-    if (inp) inp.value = '';
-  });
-
-  const themesBox = document.getElementById('ob-themes');
-  if (themesBox) {
-    themesBox.innerHTML = THEMES_LIST.map(t => `
-      <button type="button" class="theme-pill ${state.theme === t.id ? 'active' : ''}" data-theme="${t.id}">
-        ${t.label}
-      </button>
-    `).join('');
-    themesBox.querySelectorAll('.theme-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        applyTheme(btn.dataset.theme);
-        themesBox.querySelectorAll('.theme-pill').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-      });
-    });
-  }
-
-  document.querySelectorAll('input[name="ob-role"]').forEach(r => {
-    r.addEventListener('change', () => {
-      const wrap = document.getElementById('ob-group-name-wrap');
-      if (wrap) wrap.classList.toggle('hidden', r.value !== 'admin');
-    });
-  });
-
-  const setStep = (s) => {
-    document.querySelectorAll('.onboarding-step').forEach(el => el.classList.toggle('active', Number(el.dataset.step) === s));
-    document.querySelectorAll('.step-dot').forEach(el => el.classList.toggle('active', Number(el.dataset.step) <= s));
-  };
-
-  on('ob-next-1', 'click', () => setStep(2));
-  on('ob-prev-2', 'click', () => setStep(1));
-  on('ob-next-2', 'click', () => setStep(3));
-  on('ob-prev-3', 'click', () => setStep(2));
-
-  on('ob-finish', 'click', async () => {
-    const name = document.getElementById('ob-name').value.trim() || state.user.email.split('@')[0];
-    const roleChoice = document.querySelector('input[name="ob-role"]:checked')?.value || 'personal';
-    const autoCarryover = document.getElementById('ob-carryover').checked;
-
-    await sb.from('profiles').update({
-      full_name: name,
-      theme: state.theme,
-      auto_carryover: autoCarryover,
-      onboarding_completed: true
-    }).eq('id', state.user.id);
-
-    if (roleChoice === 'admin') {
-      const gName = document.getElementById('ob-group-name').value.trim() || 'Семейный планер';
-      const inviteCode = Math.random().toString(36).substring(2, 10);
-      const { data: grp } = await sb.from('groups').insert({
-        name: gName,
-        owner_id: state.user.id,
-        invite_code: inviteCode
-      }).select().single();
-      if (grp) {
-        await sb.from('group_members').insert({ group_id: grp.id, user_id: state.user.id, role: 'admin' });
-      }
-    }
-
-    const habitsToInsert = Array.from(selectedHabits).map(title => {
-      const preset = PRESET_HABITS.find(p => p.title === title);
-      return {
-        user_id: state.user.id,
-        title,
-        icon: preset ? preset.icon : '✨',
-        is_active: true
-      };
-    });
-    if (habitsToInsert.length) {
-      await sb.from('habits').insert(habitsToInsert);
-    }
-
-    await loadUserData();
-  });
-}
-
-function renderAll() {
-  renderHeader();
-  renderPlanner();
-  renderHabits();
-  renderBudget();
-  renderGroup();
-  renderSettings();
-}
-
-function renderHeader() {
-  const name = state.profile?.full_name || 'Друг';
-  const gEl = document.getElementById('header-greeting');
-  const mEl = document.getElementById('header-month-label');
-  const tBtn = document.getElementById('theme-cycle-btn');
-  if (gEl) gEl.textContent = `Привет, ${name}!`;
-  if (mEl) mEl.textContent = getMonthNameRu(state.selectedDate);
-  const tObj = THEMES_LIST.find(t => t.id === state.theme);
-  if (tObj && tBtn) tBtn.textContent = tObj.label.split(' ')[0];
-}
-
-function updateScopeBtnUI() {
-  const btn = document.getElementById('toggle-task-scope');
-  if (!btn) return;
-  if (state.newTaskShared) {
-    btn.textContent = '👥 Группе';
-    btn.classList.add('shared');
-  } else {
-    btn.textContent = '🔒 Лично';
-    btn.classList.remove('shared');
-  }
-}
-
-function showMentionDropdown(query) {
-  const dd = document.getElementById('mention-dropdown');
-  if (!dd) return;
-  const filtered = state.members.filter(m =>
-    (m.profile?.full_name || '').toLowerCase().includes(query)
-  );
-  if (!filtered.length) {
-    dd.classList.add('hidden');
-    return;
-  }
-  dd.innerHTML = filtered.map(m => `
-    <div class="mention-item" data-uid="${m.user_id}" data-name="${m.profile.full_name}">
-      <strong>@${m.profile.full_name}</strong>
-      <span class="muted">${m.profile.email || ''}</span>
-    </div>
-  `).join('');
-  dd.classList.remove('hidden');
-
-  dd.querySelectorAll('.mention-item').forEach(item => {
-    item.addEventListener('click', () => {
-      const inp = getTaskInputEl();
-      if (inp) {
-        inp.value = inp.value.replace(/@([^\s@]*)$/, `@${item.dataset.name} `);
-        inp.focus();
-      }
-      state.mentionedUserId = item.dataset.uid;
-      state.newTaskShared = true;
-      updateScopeBtnUI();
-      dd.classList.add('hidden');
-    });
-  });
-}
-
-function renderPlanner() {
-  const mEl = document.getElementById('header-month-label');
-  if (mEl) mEl.textContent = getMonthNameRu(state.selectedDate);
-  const weekEnd = addDays(state.weekStart, 6);
-  const rEl = document.getElementById('week-range-label');
-  const nEl = document.getElementById('week-number-label');
-  if (rEl) rEl.textContent = `${formatDateRu(state.weekStart)} — ${formatDateRu(weekEnd)} 2027`;
-  if (nEl) nEl.textContent = `Неделя ${getWeekNumber2027(state.weekStart)} из 52`;
-
-  const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-  const strip = document.getElementById('days-strip');
-  if (strip) {
-    strip.innerHTML = dayNames.map((dn, idx) => {
-      const iso = addDays(state.weekStart, idx);
-      const dayNum = Number(iso.slice(8, 10));
-      return `
-        <button type="button" class="day-pill ${iso === state.selectedDate ? 'active' : ''}" data-date="${iso}">
-          <span>${dn}</span>
-          <strong>${dayNum}</strong>
-        </button>
-      `;
-    }).join('');
-
-    strip.querySelectorAll('.day-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.selectedDate = btn.dataset.date;
-        renderPlanner();
-      });
-    });
-  }
-
-  renderTasksList();
-  renderWeeklyGoals();
-}
-
-function renderTasksList() {
-  const dayNamesFull = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
-  const dObj = new Date(state.selectedDate + 'T12:00:00Z');
-  const titleEl = document.getElementById('selected-day-title');
-  if (titleEl) titleEl.textContent = `${dayNamesFull[dObj.getUTCDay()]}, ${formatDateRu(state.selectedDate)}`;
-
-  const dayTasksAll = state.tasks.filter(t => !t.is_weekly_goal && t.due_date === state.selectedDate);
-  const doneCount = dayTasksAll.filter(t => t.is_done).length;
-  const pct = dayTasksAll.length ? Math.round((doneCount / dayTasksAll.length) * 100) : 0;
-
-  const pText = document.getElementById('day-progress-text');
-  const sSub = document.getElementById('day-stats-sub');
-  const ring = document.getElementById('day-ring-fill');
-  if (pText) pText.textContent = `${pct}%`;
-  if (sSub) sSub.textContent = `Выполнено ${doneCount} из ${dayTasksAll.length} задач`;
-  if (ring) {
-    const circ = 163.36;
-    ring.style.strokeDashoffset = circ - (pct / 100) * circ;
-  }
-
-  let filtered = dayTasksAll;
-  if (state.taskFilter === 'personal') filtered = dayTasksAll.filter(t => !t.group_id);
-  if (state.taskFilter === 'shared') filtered = dayTasksAll.filter(t => Boolean(t.group_id));
-  if (state.taskFilter === 'mentions') filtered = dayTasksAll.filter(t => t.mentioned_user_id === state.user?.id);
-
-  const listEl = document.getElementById('tasks-list');
-  if (!listEl) return;
-  if (!filtered.length) {
-    listEl.innerHTML = `<div class="card muted" style="text-align:center;">На этот день задач по выбранному фильтру пока нет.</div>`;
-    return;
-  }
-
-  listEl.innerHTML = filtered.map(t => {
-    const formattedTitle = t.title.replace(/(@[^\s]+)/g, '<span class="mention-badge">$1</span>');
-    const author = state.members.find(m => m.user_id === t.user_id)?.profile?.full_name;
-    return `
-      <div class="task-item tag-${t.tag_color || 'none'} ${t.is_done ? 'done' : ''}" data-id="${t.id}">
-        <button type="button" class="task-check">${t.is_done ? '✓' : ''}</button>
-        <div class="task-body">
-          <div class="task-title">${formattedTitle}</div>
-          <div class="task-meta">
-            <span>${t.group_id ? '👥 Группа' : '🔒 Лично'}</span>
-            ${t.due_time ? `<span>🕒 ${t.due_time}</span>` : ''}
-            ${t.group_id && author ? `<span>• ${author}</span>` : ''}
-          </div>
-        </div>
-        <div class="task-actions">
-          <button type="button" class="mini-icon-btn task-bell" title="Напомнить в телефоне">🔔</button>
-          ${state.group ? `<button type="button" class="mini-icon-btn task-scope-toggle" title="Переключить Лично/Группе">${t.group_id ? '👥' : '🔒'}</button>` : ''}
-          <button type="button" class="mini-icon-btn danger task-del" title="Удалить">✕</button>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  listEl.querySelectorAll('.task-item').forEach(row => {
-    const id = row.dataset.id;
-    const task = state.tasks.find(x => x.id === id);
-
-    row.querySelector('.task-check').addEventListener('click', async () => {
-      task.is_done = !task.is_done;
-      saveCache();
-      renderTasksList();
-      await sb.from('tasks').update({ is_done: task.is_done }).eq('id', id);
-    });
-
-    row.querySelector('.task-bell').addEventListener('click', () => downloadCalendarReminder(task));
-
-    const scopeBtn = row.querySelector('.task-scope-toggle');
-    if (scopeBtn) {
-      scopeBtn.addEventListener('click', async () => {
-        task.group_id = task.group_id ? null : state.group.id;
-        saveCache();
-        renderTasksList();
-        await sb.from('tasks').update({ group_id: task.group_id }).eq('id', id);
-      });
-    }
-
-    row.querySelector('.task-del').addEventListener('click', async () => {
-      state.tasks = state.tasks.filter(x => x.id !== id);
-      saveCache();
-      renderTasksList();
-      await sb.from('tasks').delete().eq('id', id);
-    });
-  });
-}
-
-function downloadCalendarReminder(task) {
-  const dateClean = task.due_date.replace(/-/g, '');
-  const timeClean = task.due_time ? task.due_time.replace(':', '') + '00' : '090000';
-  const startDt = `${dateClean}T${timeClean}`;
-  const remindMin = state.profile?.reminder_minutes ?? 15;
-
-  const icsLines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Planer2027//RU',
-    'BEGIN:VEVENT',
-    `UID:${task.id}@planer2027`,
-    `DTSTAMP:${dateClean}T000000Z`,
-    `DTSTART:${startDt}`,
-    `DTEND:${startDt}`,
-    `SUMMARY:${task.title}`,
-    'BEGIN:VALARM',
-    `TRIGGER:-PT${remindMin}M`,
-    'ACTION:DISPLAY',
-    `DESCRIPTION:${task.title}`,
-    'END:VALARM',
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
-
-  const blob = new Blob([icsLines], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `napominanie-${task.due_date}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  showToast('Файл напоминания открыт для календаря телефона');
-}
-
-function renderWeeklyGoals() {
-  const goals = state.tasks.filter(t => t.is_weekly_goal && t.due_date === state.weekStart);
-  const box = document.getElementById('weekly-goals-list');
-  if (!box) return;
-  if (!goals.length) {
-    box.innerHTML = `<div class="muted">Добавьте 2–3 главные цели на эту неделю.</div>`;
-    return;
-  }
-  box.innerHTML = goals.map(g => `
-    <div class="goal-row ${g.is_done ? 'done' : ''}" data-id="${g.id}">
-      <span style="cursor:pointer;flex:1;">${g.is_done ? '✅' : '⬜'} ${g.title}</span>
-      <button type="button" class="mini-icon-btn danger">✕</button>
-    </div>
-  `).join('');
-
-  box.querySelectorAll('.goal-row').forEach(el => {
-    const id = el.dataset.id;
-    const goal = state.tasks.find(x => x.id === id);
-    el.querySelector('span').addEventListener('click', async () => {
-      goal.is_done = !goal.is_done;
-      saveCache();
-      renderWeeklyGoals();
-      await sb.from('tasks').update({ is_done: goal.is_done }).eq('id', id);
-    });
-    el.querySelector('button').addEventListener('click', async () => {
-      state.tasks = state.tasks.filter(x => x.id !== id);
-      saveCache();
-      renderWeeklyGoals();
-      await sb.from('tasks').delete().eq('id', id);
-    });
-  });
-}
-
-function renderHabits() {
-  const activeHabits = state.habits.filter(h => h.is_active !== false);
-  const matrix = document.getElementById('habits-matrix');
-  if (!matrix) return;
-  const dayLabels = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-
-  if (!activeHabits.length) {
-    matrix.innerHTML = `<div class="muted">Привычек пока нет. Добавьте их в разделе «Настройки».</div>`;
-  } else {
-    matrix.innerHTML = activeHabits.map(h => {
-      let doneWeek = 0;
-      const btns = dayLabels.map((lbl, idx) => {
-        const iso = addDays(state.weekStart, idx);
-        const isChecked = state.habitLogs.some(l => l.habit_id === h.id && l.log_date === iso);
-        if (isChecked) doneWeek++;
-        return `<button type="button" class="habit-day-btn ${isChecked ? 'checked' : ''}" data-hid="${h.id}" data-date="${iso}">${lbl}</button>`;
-      }).join('');
-
-      return `
-        <div class="habit-row-card">
-          <div class="habit-row-top">
-            <span>${h.icon || '✨'} ${h.title}</span>
-            <span class="muted">${doneWeek}/7</span>
-          </div>
-          <div class="habit-days-grid">${btns}</div>
-        </div>
-      `;
-    }).join('');
-
-    matrix.querySelectorAll('.habit-day-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const habit_id = btn.dataset.hid;
-        const log_date = btn.dataset.date;
-        const existing = state.habitLogs.find(l => l.habit_id === habit_id && l.log_date === log_date);
-        if (existing) {
-          state.habitLogs = state.habitLogs.filter(l => l !== existing);
-          saveCache();
-          renderHabits();
-          await sb.from('habit_logs').delete().eq('habit_id', habit_id).eq('log_date', log_date);
-        } else {
-          const newLog = { user_id: state.user.id, habit_id, log_date };
-          state.habitLogs.push(newLog);
-          saveCache();
-          renderHabits();
-          await sb.from('habit_logs').insert(newLog);
-        }
-      });
-    });
-  }
-
-  const wDateEl = document.getElementById('wellness-date-label');
-  if (wDateEl) wDateEl.textContent = formatDateRu(state.selectedDate);
-  const wLog = state.wellnessLogs.find(w => w.log_date === state.selectedDate);
-  const sRange = document.getElementById('sleep-range');
-  const sVal = document.getElementById('sleep-val');
-  const mRange = document.getElementById('mood-range');
-  const mVal = document.getElementById('mood-val');
-  const refInp = document.getElementById('reflection-input');
-  if (sRange) sRange.value = wLog?.sleep_score || 7;
-  if (sVal) sVal.textContent = wLog?.sleep_score || 7;
-  if (mRange) mRange.value = wLog?.mood_score || 7;
-  if (mVal) mVal.textContent = wLog?.mood_score || 7;
-  if (refInp) refInp.value = wLog?.reflection || wLog?.note || '';
-}
-
-function renderBudgetCategoriesSelect() {
-  const typeEl = document.getElementById('tx-type');
-  const sel = document.getElementById('tx-category');
-  if (!typeEl || !sel) return;
-  const type = typeEl.value;
-  const filtered = state.categories.filter(c => c.type === type);
-  sel.innerHTML = filtered.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
-}
-
-function renderBudget() {
-  renderBudgetCategoriesSelect();
-  const monthPrefix = state.selectedDate.slice(0, 7);
-  const scoped = state.transactions.filter(t => {
-    const matchScope = state.budgetScope === 'group'
-      ? (state.group && t.group_id === state.group.id)
-      : !t.group_id;
-    return matchScope && (t.tx_date || '').startsWith(monthPrefix);
-  });
-
-  let inc = 0;
-  let exp = 0;
-  scoped.forEach(t => {
-    const val = Number(t.amount) || 0;
-    if (t.tx_type === 'income') inc += val;
-    else exp += val;
-  });
-
-  const bBal = document.getElementById('budget-balance');
-  const bInc = document.getElementById('budget-income');
-  const bExp = document.getElementById('budget-expense');
-  if (bBal) bBal.textContent = `${(inc - exp).toLocaleString('ru-RU')} ₽`;
-  if (bInc) bInc.textContent = `+${inc.toLocaleString('ru-RU')} ₽`;
-  if (bExp) bExp.textContent = `-${exp.toLocaleString('ru-RU')} ₽`;
-
-  const listEl = document.getElementById('transactions-list');
-  if (!listEl) return;
-  if (!scoped.length) {
-    listEl.innerHTML = `<div class="muted">Операций за этот месяц пока нет.</div>`;
-    return;
-  }
-
-  listEl.innerHTML = scoped.map(t => `
-    <div class="tx-item" data-id="${t.id}">
-      <div>
-        <strong>${t.category}</strong>
-        <div class="muted" style="margin:0;">${t.tx_date}${t.note ? ` • ${t.note}` : ''}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <strong class="${t.tx_type === 'income' ? 'income-text' : 'expense-text'}">
-          ${t.tx_type === 'income' ? '+' : '-'}${Number(t.amount).toLocaleString('ru-RU')} ₽
-        </strong>
-        <button type="button" class="mini-icon-btn danger">✕</button>
-      </div>
-    </div>
-  `).join('');
-
-  listEl.querySelectorAll('.tx-item').forEach(el => {
-    const id = el.dataset.id;
-    el.querySelector('button').addEventListener('click', async () => {
-      state.transactions = state.transactions.filter(x => x.id !== id);
-      saveCache();
-      renderBudget();
-      await sb.from('transactions').delete().eq('id', id);
-    });
-  });
-}
-
-async function selectActiveGroup(gid) {
-  const target = (state.allGroups || []).find(g => g.id === gid);
-  if (!target) return;
-  state.group = target;
-  localStorage.setItem('planer_active_group_id', gid);
-
-  const { data: allMem } = await sb.from('group_members').select('group_id, user_id, role').eq('group_id', gid);
-  const userIds = (allMem || []).map(m => m.user_id);
-  const { data: profs } = userIds.length
-    ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
-    : { data: [] };
-
-  state.members = (allMem || []).map(m => ({
-    ...m,
-    profile: (profs || []).find(p => p.id === m.user_id) || { full_name: 'Участник', email: '' }
-  }));
-  saveCache();
-  renderAll();
+  await renderGroup();
 }
 
 async function selectActiveGroup(gid) {
@@ -1324,7 +687,7 @@ async function renderGroup() {
     noGroup.classList.add('hidden');
     adminBox.classList.remove('hidden');
 
-    const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', state.group.id);
+    const { data: allMem } = await sb.from('group_members').select('group_id, user_id, role').eq('group_id', state.group.id);
     const userIds = (allMem || []).map(m => m.user_id);
     const { data: profs } = userIds.length
       ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
@@ -1430,22 +793,22 @@ async function renderGroup() {
             <strong>${m.profile?.full_name || 'Участник'}</strong>
             <div class="muted" style="margin:0;">${m.profile?.email || ''} • ${m.role}</div>
           </div>
-          ${isAdmin && m.user_id !== state.user.id ? `<button type="button" class="btn-danger btn-xs" data-mid="${m.id}">Удалить</button>` : ''}
-          ${!isAdmin && m.user_id === state.user.id ? `<button type="button" class="btn-danger btn-xs" data-leave="${m.id}">Выйти</button>` : ''}
+          ${isAdmin && m.user_id !== state.user.id ? `<button type="button" class="btn-danger btn-xs" data-uid="${m.user_id}">Удалить</button>` : ''}
+          ${!isAdmin && m.user_id === state.user.id ? `<button type="button" class="btn-danger btn-xs" data-leave-uid="${m.user_id}">Выйти</button>` : ''}
         </div>
       `).join('');
 
-      list.querySelectorAll('button[data-mid]').forEach(btn => {
+      list.querySelectorAll('button[data-uid]').forEach(btn => {
         btn.addEventListener('click', async () => {
-          await sb.from('group_members').delete().eq('id', btn.dataset.mid);
+          await sb.from('group_members').delete().eq('group_id', state.group.id).eq('user_id', btn.dataset.uid);
           showToast('Участник удален');
           await renderGroup();
         });
       });
 
-      list.querySelectorAll('button[data-leave]').forEach(btn => {
+      list.querySelectorAll('button[data-leave-uid]').forEach(btn => {
         btn.addEventListener('click', async () => {
-          await sb.from('group_members').delete().eq('id', btn.dataset.leave);
+          await sb.from('group_members').delete().eq('group_id', state.group.id).eq('user_id', btn.dataset.leaveUid);
           localStorage.removeItem('planer_active_group_id');
           showToast('Вы вышли из группы');
           await renderGroup();
@@ -1456,9 +819,8 @@ async function renderGroup() {
     console.error('Ошибка загрузки групп:', err);
   }
 }
-window.addMemberByEmail = window.inviteMemberByEmail;
-
-
+window.addMemberByEmail = inviteMemberByEmail;
+window.inviteMemberByEmail = inviteMemberByEmail;
 
 function renderThemePills() {
   const box = document.getElementById('settings-theme-pills');
