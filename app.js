@@ -3,7 +3,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_bG4xz6tmjNfTShLyts-NUg_NTivZqQb';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const CACHE_KEY = 'planer2027_cache_v2';
+const CACHE_KEY = 'planer2027_cache_v3';
 
 const state = {
   user: null,
@@ -166,7 +166,7 @@ async function processPendingInvite() {
     const { data: grp } = await sb.from('groups').select('*').eq('invite_code', code).maybeSingle();
     if (!grp) {
       localStorage.removeItem('planer_pending_invite');
-      showToast('Ссылка-приглашение недействительна или устарела');
+      showToast('Ссылка-приглашение недействительна');
       return;
     }
     const { data: existing } = await sb.from('group_members')
@@ -181,9 +181,7 @@ async function processPendingInvite() {
         user_id: state.user.id,
         role: 'editor'
       });
-      if (!error) {
-        showToast(`Вы присоединились к группе «${grp.name}»!`);
-      }
+      if (!error) showToast(`Вы вступили в группу «${grp.name}»!`);
     }
     localStorage.removeItem('planer_pending_invite');
   } catch (e) {}
@@ -377,48 +375,17 @@ function bindEvents() {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  on('prev-week-btn', 'click', () => {
-    state.weekStart = addDays(state.weekStart, -7);
-    state.selectedDate = state.weekStart;
-    renderPlanner();
-  });
-  on('next-week-btn', 'click', () => {
-    state.weekStart = addDays(state.weekStart, 7);
-    state.selectedDate = state.weekStart;
-    renderPlanner();
-  });
+  on('prev-week-btn', 'click', () => changeWeek(-1));
+  on('next-week-btn', 'click', () => changeWeek(1));
 
   document.querySelectorAll('#task-filters .filter-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#task-filters .filter-pill').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.taskFilter = btn.dataset.filter;
-      renderTasksList();
-    });
+    btn.addEventListener('click', () => setTaskFilter(btn.dataset.filter, btn));
   });
 
-  on('toggle-task-scope', 'click', () => {
-    if (!state.group) {
-      showToast('Сначала создайте группу во вкладке «Группа»');
-      return;
-    }
-    state.newTaskShared = !state.newTaskShared;
-    updateScopeBtnUI();
-  });
+  on('toggle-task-scope', 'click', toggleTaskScope);
+  on('mention-trigger-btn', 'click', triggerMentionList);
 
-  const taskInput = document.getElementById('new-task-input');
-  on('mention-trigger-btn', 'click', () => {
-    if (!state.group || state.members.length === 0) {
-      showToast('В группе пока нет других участников');
-      return;
-    }
-    if (taskInput) {
-      taskInput.value += (taskInput.value && !taskInput.value.endsWith(' ') ? ' @' : '@');
-      taskInput.focus();
-      showMentionDropdown('');
-    }
-  });
-
+  const taskInput = getTaskInputEl();
   if (taskInput) {
     taskInput.addEventListener('input', () => {
       const val = taskInput.value;
@@ -431,29 +398,12 @@ function bindEvents() {
       }
     });
     taskInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleAddTask();
+      if (e.key === 'Enter') createTask();
     });
   }
 
-  on('add-task-btn', 'click', handleAddTask);
-
-  on('add-goal-btn', 'click', async () => {
-    const title = prompt('Введите цель недели:');
-    if (!title || !title.trim()) return;
-    const newGoal = {
-      id: crypto.randomUUID(),
-      user_id: state.user.id,
-      due_date: state.weekStart,
-      title: title.trim(),
-      is_done: false,
-      is_weekly_goal: true
-    };
-    state.tasks.push(newGoal);
-    saveCache();
-    renderPlanner();
-    const { error } = await sb.from('tasks').insert(newGoal);
-    if (error) showToast('Ошибка сохранения цели: ' + error.message);
-  });
+  on('add-task-btn', 'click', createTask);
+  on('add-goal-btn', addWeeklyGoal);
 
   on('sleep-range', 'input', (e) => {
     const el = document.getElementById('sleep-val');
@@ -463,98 +413,189 @@ function bindEvents() {
     const el = document.getElementById('mood-val');
     if (el) el.textContent = e.target.value;
   });
-  on('save-wellness-btn', 'click', handleSaveWellness);
+  on('save-wellness-btn', 'click', saveWellness);
 
   document.querySelectorAll('#budget-scope-tabs .tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (btn.dataset.scope === 'group' && !state.group) {
-        showToast('Создайте группу во вкладке «Группа»');
-        return;
-      }
-      document.querySelectorAll('#budget-scope-tabs .tab-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.budgetScope = btn.dataset.scope;
-      renderBudget();
-    });
+    btn.addEventListener('click', () => switchBudgetScope(btn.dataset.scope, btn));
   });
 
   on('tx-type', 'change', renderBudgetCategoriesSelect);
-  on('add-tx-btn', 'click', handleAddTransaction);
+  on('add-tx-btn', 'click', addTransaction);
   on('create-group-btn', 'click', createNewGroup);
-  on('invite-member-btn', 'click', handleInviteMember);
+  on('invite-member-btn', 'click', inviteMemberByEmail);
 
-  on('settings-save-profile-btn', 'click', async () => {
-    const full_name = document.getElementById('settings-name').value.trim();
-    const auto_carryover = document.getElementById('settings-carryover').checked;
-    const reminder_minutes = Number(document.getElementById('settings-reminder-min').value);
-
-    state.profile = { ...state.profile, full_name, auto_carryover, reminder_minutes, theme: state.theme };
-    saveCache();
-    renderHeader();
-    showToast('Настройки сохранены');
-
-    await sb.from('profiles').update({
-      full_name,
-      auto_carryover,
-      reminder_minutes,
-      theme: state.theme
-    }).eq('id', state.user.id);
-  });
-
-  on('settings-add-habit-btn', 'click', async () => {
-    const inp = document.getElementById('settings-new-habit');
-    const title = inp ? inp.value.trim() : '';
-    if (!title) return;
-    const habit = {
-      id: crypto.randomUUID(),
-      user_id: state.user.id,
-      title,
-      icon: '✨',
-      is_active: true
-    };
-    state.habits.push(habit);
-    if (inp) inp.value = '';
-    saveCache();
-    renderSettings();
-    renderHabits();
-    const { error } = await sb.from('habits').insert(habit);
-    if (error) showToast('Ошибка добавления привычки: ' + error.message);
-  });
-
-  on('settings-add-cat-btn', 'click', async () => {
-    const inp = document.getElementById('settings-new-cat');
-    const name = inp ? inp.value.trim() : '';
-    const type = document.getElementById('settings-new-cat-type').value;
-    if (!name) return;
-    state.categories.push({ name, type });
-    if (inp) inp.value = '';
-    saveCache();
-    renderSettings();
-    renderBudgetCategoriesSelect();
-    await sb.from('profiles').update({ budget_categories: state.categories }).eq('id', state.user.id);
-  });
-
+  on('settings-save-profile-btn', 'click', saveProfileSettings);
+  on('settings-add-habit-btn', 'click', addHabitFromSettings);
+  on('settings-add-cat-btn', 'click', addCategoryFromSettings);
   on('export-csv-btn', 'click', exportBackupCsv);
+  on('change-password-btn', 'click', changeUserPassword);
+  on('logout-btn', 'click', logoutUser);
+}
 
-  on('change-password-btn', 'click', async () => {
-    const pw = document.getElementById('settings-new-password').value;
-    if (pw.length < 6) {
-      showToast('Пароль должен быть не менее 6 символов');
-      return;
-    }
-    const { error } = await sb.auth.updateUser({ password: pw });
-    if (error) showToast('Ошибка: ' + error.message);
-    else {
-      document.getElementById('settings-new-password').value = '';
-      showToast('Пароль успешно изменен');
-    }
-  });
+function getTaskInputEl() {
+  return document.getElementById('new-task-input') || document.getElementById('task-title-input');
+}
 
-  on('logout-btn', 'click', async () => {
-    localStorage.removeItem(CACHE_KEY);
-    await sb.auth.signOut();
-    location.reload();
+function changeWeek(delta) {
+  state.weekStart = addDays(state.weekStart, delta * 7);
+  state.selectedDate = state.weekStart;
+  renderPlanner();
+}
+
+function setTaskFilter(filter, btnEl) {
+  state.taskFilter = filter || 'all';
+  document.querySelectorAll('#task-filters .filter-pill, .filter-pill').forEach(b => {
+    b.classList.toggle('active', b === btnEl || b.dataset.filter === state.taskFilter);
   });
+  renderTasksList();
+}
+
+function toggleTaskScope() {
+  if (!state.group) {
+    showToast('Сначала создайте группу во вкладке «Группа»');
+    return;
+  }
+  state.newTaskShared = !state.newTaskShared;
+  updateScopeBtnUI();
+}
+
+function triggerMentionList() {
+  if (!state.group || state.members.length === 0) {
+    showToast('В группе пока нет других участников');
+    return;
+  }
+  const taskInput = getTaskInputEl();
+  if (taskInput) {
+    taskInput.value += (taskInput.value && !taskInput.value.endsWith(' ') ? ' @' : '@');
+    taskInput.focus();
+    showMentionDropdown('');
+  }
+}
+
+async function createTask() {
+  const inp = getTaskInputEl();
+  const title = inp ? inp.value.trim() : '';
+  if (!title) {
+    showToast('Введите текст задачи');
+    return;
+  }
+  if (!state.user) {
+    showToast('Сначала войдите в аккаунт');
+    return;
+  }
+
+  const timeEl = document.getElementById('new-task-time') || document.getElementById('task-time-input');
+  const tagEl = document.getElementById('new-task-tag') || document.getElementById('task-tag-select');
+  const due_time = timeEl ? (timeEl.value || null) : null;
+  const tag_color = tagEl ? (tagEl.value || 'none') : 'none';
+  const isShared = state.newTaskShared && Boolean(state.group);
+
+  const taskObj = {
+    id: crypto.randomUUID(),
+    user_id: state.user.id,
+    group_id: isShared ? state.group.id : null,
+    due_date: state.selectedDate,
+    due_time,
+    title,
+    tag_color,
+    mentioned_user_id: state.mentionedUserId,
+    is_done: false,
+    is_weekly_goal: false
+  };
+
+  state.tasks.push(taskObj);
+  if (inp) inp.value = '';
+  if (timeEl) timeEl.value = '';
+  state.mentionedUserId = null;
+  saveCache();
+  renderPlanner();
+
+  const { error } = await sb.from('tasks').insert(taskObj);
+  if (error) showToast('Ошибка записи в базу: ' + error.message);
+}
+
+async function addWeeklyGoal() {
+  const title = prompt('Введите цель недели:');
+  if (!title || !title.trim()) return;
+  const newGoal = {
+    id: crypto.randomUUID(),
+    user_id: state.user.id,
+    due_date: state.weekStart,
+    title: title.trim(),
+    is_done: false,
+    is_weekly_goal: true
+  };
+  state.tasks.push(newGoal);
+  saveCache();
+  renderPlanner();
+  const { error } = await sb.from('tasks').insert(newGoal);
+  if (error) showToast('Ошибка сохранения цели: ' + error.message);
+}
+
+async function saveWellness() {
+  const sleep_score = Number(document.getElementById('sleep-range')?.value || 7);
+  const mood_score = Number(document.getElementById('mood-range')?.value || 7);
+  const reflection = (document.getElementById('reflection-input')?.value || '').trim();
+
+  const idx = state.wellnessLogs.findIndex(w => w.log_date === state.selectedDate);
+  const row = {
+    user_id: state.user.id,
+    log_date: state.selectedDate,
+    sleep_score,
+    mood_score,
+    reflection,
+    note: reflection
+  };
+  if (idx >= 0) state.wellnessLogs[idx] = row;
+  else state.wellnessLogs.push(row);
+
+  saveCache();
+  showToast('Состояние сохранено');
+  await sb.from('wellness_logs').upsert(row, { onConflict: 'user_id,log_date' });
+}
+
+function switchBudgetScope(scope, btnEl) {
+  if (scope === 'group' && !state.group) {
+    showToast('Создайте группу во вкладке «Группа»');
+    return;
+  }
+  state.budgetScope = scope;
+  document.querySelectorAll('#budget-scope-tabs .tab-btn').forEach(b => {
+    b.classList.toggle('active', b === btnEl || b.dataset.scope === scope);
+  });
+  renderBudget();
+}
+
+async function addTransaction() {
+  const tx_type = document.getElementById('tx-type')?.value || 'expense';
+  const amount = Number(document.getElementById('tx-amount')?.value || 0);
+  const category = document.getElementById('tx-category')?.value || 'Продукты';
+  const note = (document.getElementById('tx-note')?.value || '').trim();
+
+  if (!amount || amount <= 0) {
+    showToast('Введите сумму в рублях');
+    return;
+  }
+
+  const tx = {
+    id: crypto.randomUUID(),
+    user_id: state.user.id,
+    group_id: state.budgetScope === 'group' && state.group ? state.group.id : null,
+    tx_type,
+    amount,
+    category,
+    note,
+    tx_date: state.selectedDate
+  };
+
+  state.transactions.unshift(tx);
+  if (document.getElementById('tx-amount')) document.getElementById('tx-amount').value = '';
+  if (document.getElementById('tx-note')) document.getElementById('tx-note').value = '';
+  saveCache();
+  renderBudget();
+
+  const { error } = await sb.from('transactions').insert(tx);
+  if (error) showToast('Ошибка записи операции: ' + error.message);
 }
 
 async function createNewGroup() {
@@ -585,6 +626,109 @@ async function createNewGroup() {
   await loadUserData();
 }
 
+async function inviteMemberByEmail() {
+  const inp = document.getElementById('invite-email');
+  const email = (inp ? inp.value.trim().toLowerCase() : '');
+  const role = document.getElementById('invite-role')?.value || 'editor';
+  if (!email) {
+    showToast('Введите Email участника');
+    return;
+  }
+
+  const { data: found } = await sb.from('profiles').select('id, full_name').ilike('email', email).maybeSingle();
+  if (!found) {
+    showToast('Пользователь с таким Email еще не зарегистрировался');
+    return;
+  }
+
+  const { error } = await sb.from('group_members').insert({
+    group_id: state.group.id,
+    user_id: found.id,
+    role
+  });
+
+  if (error) {
+    showToast('Ошибка добавления: ' + error.message);
+    return;
+  }
+
+  if (inp) inp.value = '';
+  showToast(`${found.full_name} добавлен в группу!`);
+  await loadUserData();
+}
+
+async function saveProfileSettings() {
+  const full_name = document.getElementById('settings-name')?.value.trim() || '';
+  const auto_carryover = document.getElementById('settings-carryover')?.checked !== false;
+  const reminder_minutes = Number(document.getElementById('settings-reminder-min')?.value || 15);
+
+  state.profile = { ...state.profile, full_name, auto_carryover, reminder_minutes, theme: state.theme };
+  saveCache();
+  renderHeader();
+  showToast('Настройки сохранены');
+
+  await sb.from('profiles').update({
+    full_name,
+    auto_carryover,
+    reminder_minutes,
+    theme: state.theme
+  }).eq('id', state.user.id);
+}
+
+async function addHabitFromSettings() {
+  const inp = document.getElementById('settings-new-habit');
+  const title = inp ? inp.value.trim() : '';
+  if (!title) return;
+  const habit = {
+    id: crypto.randomUUID(),
+    user_id: state.user.id,
+    title,
+    icon: '✨',
+    is_active: true
+  };
+  state.habits.push(habit);
+  if (inp) inp.value = '';
+  saveCache();
+  renderSettings();
+  renderHabits();
+  const { error } = await sb.from('habits').insert(habit);
+  if (error) showToast('Ошибка добавления привычки: ' + error.message);
+}
+
+async function addCategoryFromSettings() {
+  const inp = document.getElementById('settings-new-cat');
+  const name = inp ? inp.value.trim() : '';
+  const type = document.getElementById('settings-new-cat-type')?.value || 'expense';
+  if (!name) return;
+  state.categories.push({ name, type });
+  if (inp) inp.value = '';
+  saveCache();
+  renderSettings();
+  renderBudgetCategoriesSelect();
+  await sb.from('profiles').update({ budget_categories: state.categories }).eq('id', state.user.id);
+}
+
+async function changeUserPassword() {
+  const inp = document.getElementById('settings-new-password');
+  const pw = inp ? inp.value : '';
+  if (pw.length < 6) {
+    showToast('Пароль должен быть не менее 6 символов');
+    return;
+  }
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) showToast('Ошибка: ' + error.message);
+  else {
+    if (inp) inp.value = '';
+    showToast('Пароль успешно изменен');
+  }
+}
+
+async function logoutUser() {
+  localStorage.removeItem(CACHE_KEY);
+  await sb.auth.signOut();
+  location.reload();
+}
+
 function switchTab(tabId) {
   document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.bottom-nav .nav-item').forEach(b => b.classList.remove('active'));
@@ -594,13 +738,32 @@ function switchTab(tabId) {
   if (nav) nav.classList.add('active');
 }
 
-function switchNavTab(tabId) {
-  switchTab(tabId);
-}
-
-window.createNewGroup = createNewGroup;
-window.switchNavTab = switchNavTab;
+// Экспортируем все возможные имена функций для inline onclick в index.html
+window.switchNavTab = switchTab;
 window.switchTab = switchTab;
+window.cycleTheme = cycleTheme;
+window.applyTheme = applyTheme;
+window.changeWeek = changeWeek;
+window.setTaskFilter = setTaskFilter;
+window.toggleTaskScope = toggleTaskScope;
+window.triggerMentionList = triggerMentionList;
+window.createTask = createTask;
+window.handleAddTask = createTask;
+window.addWeeklyGoal = addWeeklyGoal;
+window.saveWellness = saveWellness;
+window.handleSaveWellness = saveWellness;
+window.switchBudgetScope = switchBudgetScope;
+window.addTransaction = addTransaction;
+window.handleAddTransaction = addTransaction;
+window.createNewGroup = createNewGroup;
+window.inviteMemberByEmail = inviteMemberByEmail;
+window.handleInviteMember = inviteMemberByEmail;
+window.saveProfileSettings = saveProfileSettings;
+window.addHabitFromSettings = addHabitFromSettings;
+window.addCategoryFromSettings = addCategoryFromSettings;
+window.exportBackupCsv = exportBackupCsv;
+window.changeUserPassword = changeUserPassword;
+window.logoutUser = logoutUser;
 
 function initOnboarding() {
   const selectedHabits = new Set(['Вода 2 литра', 'Спорт / Зарядка', 'Чтение 20 мин']);
@@ -765,7 +928,7 @@ function showMentionDropdown(query) {
 
   dd.querySelectorAll('.mention-item').forEach(item => {
     item.addEventListener('click', () => {
-      const inp = document.getElementById('new-task-input');
+      const inp = getTaskInputEl();
       if (inp) {
         inp.value = inp.value.replace(/@([^\s@]*)$/, `@${item.dataset.name} `);
         inp.focus();
@@ -776,41 +939,6 @@ function showMentionDropdown(query) {
       dd.classList.add('hidden');
     });
   });
-}
-
-async function handleAddTask() {
-  const inp = document.getElementById('new-task-input');
-  const title = inp ? inp.value.trim() : '';
-  if (!title) return;
-
-  const timeEl = document.getElementById('new-task-time');
-  const tagEl = document.getElementById('new-task-tag');
-  const due_time = timeEl ? (timeEl.value || null) : null;
-  const tag_color = tagEl ? (tagEl.value || 'none') : 'none';
-  const isShared = state.newTaskShared && Boolean(state.group);
-
-  const taskObj = {
-    id: crypto.randomUUID(),
-    user_id: state.user.id,
-    group_id: isShared ? state.group.id : null,
-    due_date: state.selectedDate,
-    due_time,
-    title,
-    tag_color,
-    mentioned_user_id: state.mentionedUserId,
-    is_done: false,
-    is_weekly_goal: false
-  };
-
-  state.tasks.push(taskObj);
-  if (inp) inp.value = '';
-  if (timeEl) timeEl.value = '';
-  state.mentionedUserId = null;
-  saveCache();
-  renderPlanner();
-
-  const { error } = await sb.from('tasks').insert(taskObj);
-  if (error) showToast('Ошибка записи в базу: ' + error.message);
 }
 
 function renderPlanner() {
@@ -1070,28 +1198,6 @@ function renderHabits() {
   if (refInp) refInp.value = wLog?.reflection || wLog?.note || '';
 }
 
-async function handleSaveWellness() {
-  const sleep_score = Number(document.getElementById('sleep-range').value);
-  const mood_score = Number(document.getElementById('mood-range').value);
-  const reflection = document.getElementById('reflection-input').value.trim();
-
-  const idx = state.wellnessLogs.findIndex(w => w.log_date === state.selectedDate);
-  const row = {
-    user_id: state.user.id,
-    log_date: state.selectedDate,
-    sleep_score,
-    mood_score,
-    reflection,
-    note: reflection
-  };
-  if (idx >= 0) state.wellnessLogs[idx] = row;
-  else state.wellnessLogs.push(row);
-
-  saveCache();
-  showToast('Состояние сохранено');
-  await sb.from('wellness_logs').upsert(row, { onConflict: 'user_id,log_date' });
-}
-
 function renderBudgetCategoriesSelect() {
   const typeEl = document.getElementById('tx-type');
   const sel = document.getElementById('tx-category');
@@ -1157,38 +1263,6 @@ function renderBudget() {
       await sb.from('transactions').delete().eq('id', id);
     });
   });
-}
-
-async function handleAddTransaction() {
-  const tx_type = document.getElementById('tx-type').value;
-  const amount = Number(document.getElementById('tx-amount').value);
-  const category = document.getElementById('tx-category').value;
-  const note = document.getElementById('tx-note').value.trim();
-
-  if (!amount || amount <= 0) {
-    showToast('Введите сумму в рублях');
-    return;
-  }
-
-  const tx = {
-    id: crypto.randomUUID(),
-    user_id: state.user.id,
-    group_id: state.budgetScope === 'group' && state.group ? state.group.id : null,
-    tx_type,
-    amount,
-    category,
-    note,
-    tx_date: state.selectedDate
-  };
-
-  state.transactions.unshift(tx);
-  document.getElementById('tx-amount').value = '';
-  document.getElementById('tx-note').value = '';
-  saveCache();
-  renderBudget();
-
-  const { error } = await sb.from('transactions').insert(tx);
-  if (error) showToast('Ошибка записи операции: ' + error.message);
 }
 
 function renderGroup() {
@@ -1268,36 +1342,6 @@ function renderGroup() {
       await loadUserData();
     });
   });
-}
-
-async function handleInviteMember() {
-  const email = document.getElementById('invite-email').value.trim().toLowerCase();
-  const role = document.getElementById('invite-role').value;
-  if (!email) {
-    showToast('Введите Email участника');
-    return;
-  }
-
-  const { data: found } = await sb.from('profiles').select('id, full_name').ilike('email', email).maybeSingle();
-  if (!found) {
-    showToast('Пользователь с таким Email еще не зарегистрировался в планере');
-    return;
-  }
-
-  const { error } = await sb.from('group_members').insert({
-    group_id: state.group.id,
-    user_id: found.id,
-    role
-  });
-
-  if (error) {
-    showToast('Ошибка добавления: ' + error.message);
-    return;
-  }
-
-  document.getElementById('invite-email').value = '';
-  showToast(`${found.full_name} добавлен в группу!`);
-  await loadUserData();
 }
 
 function renderThemePills() {
