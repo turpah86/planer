@@ -1,4 +1,4 @@
-const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_URL = 'https://fuppjooytivrzegcyfte.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_bG4xz6tmjNfTShLyts-NUg_NTivZqQb';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -787,14 +787,6 @@ function renderSettings() {
 }
 
 async function saveProfileSettings() {
-  const full_name = document.getElementById('settings-display-name')?.value.trim() || '';
-  const auto_carryover = document.getElementById('settings-carryover')?.checked !== false;
-  const reminder_minutes = Number(document.getElementById('settings-reminder-min')?.value || 15);
-  state.profile = { ...state.profile, full_name, auto_carryover, reminder_minutes, theme: state.theme };
-  saveCache();
-  renderAll();
-
-  async function saveProfileSettings() {
   const full_name = document.getElementById('settings-display-name')?.value.trim() || '';
   const auto_carryover = document.getElementById('settings-carryover')?.checked !== false;
   const reminder_minutes = Number(document.getElementById('settings-reminder-min')?.value || 15);
