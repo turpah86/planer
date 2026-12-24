@@ -547,6 +547,29 @@ async function renderGroup() {
     const isAdmin = state.group.owner_id === state.user.id || state.group.my_role === 'admin';
     if (document.getElementById('group-title-display')) document.getElementById('group-title-display').textContent = state.group.name;
     if (document.getElementById('group-role-badge')) document.getElementById('group-role-badge').textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
+        const rBadgeEl = document.getElementById('group-role-badge');
+    let delGrpBtn = document.getElementById('btn-delete-active-group');
+    if (isAdmin && !delGrpBtn && rBadgeEl && rBadgeEl.parentElement) {
+      delGrpBtn = document.createElement('button');
+      delGrpBtn.id = 'btn-delete-active-group';
+      delGrpBtn.type = 'button';
+      delGrpBtn.className = 'btn-danger btn-xs';
+      delGrpBtn.style.marginLeft = '8px';
+      delGrpBtn.textContent = '🗑️ Удалить группу';
+      rBadgeEl.parentElement.appendChild(delGrpBtn);
+      delGrpBtn.addEventListener('click', async () => {
+        if (!confirm(`Точно удалить группу «${state.group.name}» для всех участников?`)) return;
+        const gid = state.group.id;
+        await sb.from('group_members').delete().eq('group_id', gid);
+        const { error } = await sb.from('groups').delete().eq('id', gid);
+        if (error) return showToast('Ошибка удаления: ' + error.message);
+        localStorage.removeItem('planer_active_group_id');
+        showToast('Группа удалена');
+        await renderGroup();
+      });
+    } else if (delGrpBtn) {
+      delGrpBtn.classList.toggle('hidden', !isAdmin);
+    }
     const invCtrl = document.getElementById('admin-invite-controls');
     if (invCtrl) {
       invCtrl.classList.toggle('hidden', !isAdmin);
