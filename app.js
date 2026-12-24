@@ -1293,14 +1293,13 @@ async function selectActiveGroup(gid) {
 
 async function selectActiveGroup(gid) {
   localStorage.setItem('planer_active_group_id', gid);
-  state.group = null;
   await renderGroup();
 }
 
 async function renderGroup() {
   const noGroup = document.getElementById('no-group-box');
-  const activeGroup = document.getElementById('active-group-box');
-  if (!noGroup || !activeGroup || !state.user) return;
+  const adminBox = document.getElementById('group-admin-box');
+  if (!noGroup || !adminBox || !state.user) return;
 
   try {
     const { data: gm } = await sb.from('group_members').select('group_id, role').eq('user_id', state.user.id);
@@ -1308,7 +1307,7 @@ async function renderGroup() {
       state.allGroups = [];
       state.group = null;
       noGroup.classList.remove('hidden');
-      activeGroup.classList.add('hidden');
+      adminBox.classList.add('hidden');
       return;
     }
 
@@ -1320,15 +1319,10 @@ async function renderGroup() {
 
     const savedId = localStorage.getItem('planer_active_group_id');
     state.group = state.allGroups.find(g => g.id === savedId) || state.allGroups[0] || null;
-
-    if (!state.group) {
-      noGroup.classList.remove('hidden');
-      activeGroup.classList.add('hidden');
-      return;
-    }
+    if (!state.group) return;
 
     noGroup.classList.add('hidden');
-    activeGroup.classList.remove('hidden');
+    adminBox.classList.remove('hidden');
 
     const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', state.group.id);
     const userIds = (allMem || []).map(m => m.user_id);
@@ -1341,15 +1335,15 @@ async function renderGroup() {
       profile: (profs || []).find(p => p.id === m.user_id) || { full_name: 'Участник', email: '' }
     }));
 
-    let switcherBox = document.getElementById('my-groups-switcher');
-    if (!switcherBox) {
-      switcherBox = document.createElement('div');
-      switcherBox.id = 'my-groups-switcher';
-      switcherBox.style.cssText = 'margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);';
-      activeGroup.insertBefore(switcherBox, activeGroup.firstChild);
+    let switcher = document.getElementById('my-groups-switcher');
+    if (!switcher) {
+      switcher = document.createElement('div');
+      switcher.id = 'my-groups-switcher';
+      switcher.style.cssText = 'margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);';
+      adminBox.insertBefore(switcher, adminBox.firstChild);
     }
 
-    switcherBox.innerHTML = `
+    switcher.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <strong style="font-size:13px;">Мои группы (${state.allGroups.length})</strong>
         <button type="button" id="btn-create-extra-group" class="btn-secondary btn-xs">+ Новая группа</button>
@@ -1364,7 +1358,7 @@ async function renderGroup() {
       </div>
     `;
 
-    switcherBox.querySelectorAll('button[data-gid]').forEach(btn => {
+    switcher.querySelectorAll('button[data-gid]').forEach(btn => {
       btn.addEventListener('click', () => selectActiveGroup(btn.dataset.gid));
     });
 
@@ -1385,11 +1379,11 @@ async function renderGroup() {
       }
     });
 
+    const isAdmin = state.group.owner_id === state.user.id || state.group.my_role === 'admin';
     const gTitle = document.getElementById('group-title-display');
-    const rBadge = document.getElementById('my-group-role-badge');
+    const rBadge = document.getElementById('group-role-badge');
     const invCtrl = document.getElementById('admin-invite-controls');
     if (gTitle) gTitle.textContent = state.group.name;
-    const isAdmin = state.group.owner_id === state.user.id || state.group.my_role === 'admin';
     if (rBadge) rBadge.textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
 
     if (invCtrl) {
@@ -1462,6 +1456,7 @@ async function renderGroup() {
     console.error('Ошибка загрузки групп:', err);
   }
 }
+window.addMemberByEmail = window.inviteMemberByEmail;
 
 
 
