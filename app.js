@@ -1090,6 +1090,7 @@ function renderFoodSection() {
     resBox.innerHTML = '<div class="muted">Ищем в базе Open Food Facts...</div>';
     try {
       const url = `https://openfoodfacts.org{encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=6&fields=product_name,product_name_ru,nutriments`;
+
       const resp = await fetch(url);
       const json = await resp.json();
       const items = (json.products || []).filter(p => p.nutriments && (p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal']));
