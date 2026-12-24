@@ -870,7 +870,7 @@ function renderFocusSection() {
         
         const startMs = new Date((g.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
         const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
-        const milestones =;
+        const milestones = [3, 7, 14, 21, 30, 60, 90, 180, 365];
         const nextMilestone = milestones.find(m => m > days) || (days + 30);
         const pct = Math.min(100, Math.round((days / nextMilestone) * 100));
 
