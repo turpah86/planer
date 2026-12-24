@@ -3,7 +3,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_bG4xz6tmjNfTShLyts-NUg_NTivZqQb';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const CACHE_KEY = 'planer2027_cache_v1';
+const CACHE_KEY = 'planer2027_cache_v2';
 
 const state = {
   user: null,
@@ -30,8 +30,7 @@ const state = {
   newTaskShared: false,
   mentionedUserId: null,
   budgetScope: 'personal',
-  theme: localStorage.getItem('planer_theme') || 'ice',
-  offlineMode: false
+  theme: localStorage.getItem('planer_theme') || 'ice'
 };
 
 const PRESET_HABITS = [
@@ -56,7 +55,7 @@ function on(id, event, handler) {
   if (el) el.addEventListener(event, handler);
 }
 
-function withTimeout(promise, ms = 5000) {
+function withTimeout(promise, ms = 6000) {
   return Promise.race([
     promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), ms))
@@ -69,7 +68,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
 }
 
 function showScreen(id) {
@@ -98,7 +97,7 @@ function cycleTheme() {
 
 function saveCache() {
   try {
-    const payload = {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({
       user: state.user,
       profile: state.profile,
       group: state.group,
@@ -109,8 +108,7 @@ function saveCache() {
       wellnessLogs: state.wellnessLogs,
       transactions: state.transactions,
       categories: state.categories
-    };
-    localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+    }));
   } catch (e) {}
 }
 
@@ -129,7 +127,7 @@ function loadCache() {
 
 function formatDateRu(iso) {
   const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-  const [y, m, d] = iso.split('-').map(Number);
+  const [, m, d] = iso.split('-').map(Number);
   return `${d} ${months[m - 1]}`;
 }
 
@@ -152,7 +150,47 @@ function getWeekNumber2027(weekStartIso) {
   return Math.max(1, Math.min(52, diff));
 }
 
+function captureInviteParam() {
+  const params = new URLSearchParams(window.location.search);
+  const inv = params.get('invite');
+  if (inv) {
+    localStorage.setItem('planer_pending_invite', inv.trim());
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+}
+
+async function processPendingInvite() {
+  const code = localStorage.getItem('planer_pending_invite');
+  if (!code || !state.user) return;
+  try {
+    const { data: grp } = await sb.from('groups').select('*').eq('invite_code', code).maybeSingle();
+    if (!grp) {
+      localStorage.removeItem('planer_pending_invite');
+      showToast('Ссылка-приглашение недействительна или устарела');
+      return;
+    }
+    const { data: existing } = await sb.from('group_members')
+      .select('id')
+      .eq('group_id', grp.id)
+      .eq('user_id', state.user.id)
+      .maybeSingle();
+
+    if (!existing) {
+      const { error } = await sb.from('group_members').insert({
+        group_id: grp.id,
+        user_id: state.user.id,
+        role: 'editor'
+      });
+      if (!error) {
+        showToast(`Вы присоединились к группе «${grp.name}»!`);
+      }
+    }
+    localStorage.removeItem('planer_pending_invite');
+  } catch (e) {}
+}
+
 async function initApp() {
+  captureInviteParam();
   applyTheme(state.theme);
   bindEvents();
 
@@ -166,7 +204,7 @@ async function initApp() {
   }
 
   try {
-    const { data, error } = await withTimeout(sb.auth.getSession(), 5000);
+    const { data, error } = await withTimeout(sb.auth.getSession(), 6000);
     if (error || !data?.session) {
       showScreen('auth-screen');
       return;
@@ -175,30 +213,21 @@ async function initApp() {
     await loadUserData();
   } catch (err) {
     if (hasCache) {
-      state.offlineMode = true;
       showScreen('app-screen');
       renderAll();
-      showToast('Офлайн-режим: сервер Supabase отвечает медленно');
     } else {
       showScreen('auth-screen');
-      if (err.message === 'TIMEOUT') {
-        showToast('Сервер Supabase отвечает долго — попробуйте войти');
-      }
     }
   }
 }
 
 async function syncFromCloud(silent = false) {
   try {
-    const { data } = await withTimeout(sb.auth.getSession(), 5000);
+    const { data } = await withTimeout(sb.auth.getSession(), 6000);
     if (!data?.session) return;
     state.user = data.session.user;
     await loadUserData(silent);
-    state.offlineMode = false;
-  } catch (e) {
-    state.offlineMode = true;
-    if (!silent) showToast('Нет связи с Supabase, работаем из кэша');
-  }
+  } catch (e) {}
 }
 
 async function loadUserData(silent = false) {
@@ -206,7 +235,7 @@ async function loadUserData(silent = false) {
   try {
     const { data: profile } = await withTimeout(
       sb.from('profiles').select('*').eq('id', state.user.id).maybeSingle(),
-      5000
+      6000
     );
 
     if (!profile) {
@@ -226,16 +255,15 @@ async function loadUserData(silent = false) {
       state.categories = state.profile.budget_categories;
     }
 
+    await processPendingInvite();
+
     if (!state.profile?.onboarding_completed) {
       initOnboarding();
       showScreen('onboarding-screen');
       return;
     }
 
-    const { data: memRows } = await withTimeout(
-      sb.from('group_members').select('group_id, role').eq('user_id', state.user.id),
-      5000
-    );
+    const { data: memRows } = await sb.from('group_members').select('group_id, role').eq('user_id', state.user.id);
 
     if (memRows && memRows.length > 0) {
       const gid = memRows[0].group_id;
@@ -258,13 +286,13 @@ async function loadUserData(silent = false) {
       state.members = [];
     }
 
-    const [tRes, hRes, hlRes, wRes, txRes] = await withTimeout(Promise.all([
-      sb.from('tasks').select('*').order('created_at', { ascending: true }),
-      sb.from('habits').select('*').order('created_at', { ascending: true }),
+    const [tRes, hRes, hlRes, wRes, txRes] = await Promise.all([
+      sb.from('tasks').select('*'),
+      sb.from('habits').select('*'),
       sb.from('habit_logs').select('*'),
       sb.from('wellness_logs').select('*'),
-      sb.from('transactions').select('*').order('tx_date', { ascending: false })
-    ]), 6000);
+      sb.from('transactions').select('*')
+    ]);
 
     if (tRes.data) state.tasks = tRes.data;
     if (hRes.data) state.habits = hRes.data;
@@ -280,10 +308,8 @@ async function loadUserData(silent = false) {
     if (loadCache()) {
       showScreen('app-screen');
       renderAll();
-      if (!silent) showToast('Загружено из кэша (медленный ответ сети)');
     } else {
       showScreen('auth-screen');
-      showToast('Ошибка загрузки: проверьте соединение с Supabase');
     }
   }
 }
@@ -333,9 +359,7 @@ function bindEvents() {
       await loadUserData();
     } catch (err) {
       if (errEl) {
-        errEl.textContent = err.message === 'TIMEOUT'
-          ? 'Сервер Supabase не ответил за 8 сек. Проверьте интернет.'
-          : (err.message || 'Ошибка входа');
+        errEl.textContent = err.message || 'Ошибка входа';
         errEl.classList.remove('hidden');
       }
     } finally {
@@ -456,27 +480,7 @@ function bindEvents() {
 
   on('tx-type', 'change', renderBudgetCategoriesSelect);
   on('add-tx-btn', 'click', handleAddTransaction);
-
-  on('create-group-btn', 'click', async () => {
-    const inp = document.getElementById('new-group-name');
-    const name = (inp ? inp.value.trim() : '') || 'Семейный планер';
-    const { data: grp, error } = await sb.from('groups').insert({
-      name,
-      owner_id: state.user.id
-    }).select().single();
-    if (error) {
-      showToast('Ошибка создания группы: ' + error.message);
-      return;
-    }
-    await sb.from('group_members').insert({
-      group_id: grp.id,
-      user_id: state.user.id,
-      role: 'admin'
-    });
-    showToast('Группа создана!');
-    await loadUserData();
-  });
-
+  on('create-group-btn', 'click', createNewGroup);
   on('invite-member-btn', 'click', handleInviteMember);
 
   on('settings-save-profile-btn', 'click', async () => {
@@ -553,14 +557,50 @@ function bindEvents() {
   });
 }
 
+async function createNewGroup() {
+  if (!state.user) {
+    showToast('Сначала войдите в аккаунт');
+    return;
+  }
+  const inp = document.getElementById('new-group-name') || document.getElementById('group-name-input');
+  const name = (inp ? inp.value.trim() : '') || 'Семейный планер';
+  const inviteCode = Math.random().toString(36).substring(2, 10);
+
+  const { data: grp, error } = await sb.from('groups').insert({
+    name,
+    owner_id: state.user.id,
+    invite_code: inviteCode
+  }).select().single();
+
+  if (error) {
+    showToast('Ошибка создания группы: ' + error.message);
+    return;
+  }
+  await sb.from('group_members').insert({
+    group_id: grp.id,
+    user_id: state.user.id,
+    role: 'admin'
+  });
+  showToast('Группа создана!');
+  await loadUserData();
+}
+
 function switchTab(tabId) {
   document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.bottom-nav .nav-item').forEach(b => b.classList.remove('active'));
-  const view = document.getElementById(`tab-${tabId}`);
+  const view = document.getElementById(`tab-${tabId}`) || document.getElementById(`view-${tabId}`);
   if (view) view.classList.add('active');
   const nav = document.querySelector(`.bottom-nav .nav-item[data-tab="${tabId}"]`);
   if (nav) nav.classList.add('active');
 }
+
+function switchNavTab(tabId) {
+  switchTab(tabId);
+}
+
+window.createNewGroup = createNewGroup;
+window.switchNavTab = switchNavTab;
+window.switchTab = switchTab;
 
 function initOnboarding() {
   const selectedHabits = new Set(['Вода 2 литра', 'Спорт / Зарядка', 'Чтение 20 мин']);
@@ -645,7 +685,12 @@ function initOnboarding() {
 
     if (roleChoice === 'admin') {
       const gName = document.getElementById('ob-group-name').value.trim() || 'Семейный планер';
-      const { data: grp } = await sb.from('groups').insert({ name: gName, owner_id: state.user.id }).select().single();
+      const inviteCode = Math.random().toString(36).substring(2, 10);
+      const { data: grp } = await sb.from('groups').insert({
+        name: gName,
+        owner_id: state.user.id,
+        invite_code: inviteCode
+      }).select().single();
       if (grp) {
         await sb.from('group_members').insert({ group_id: grp.id, user_id: state.user.id, role: 'admin' });
       }
@@ -1165,7 +1210,43 @@ function renderGroup() {
   if (gTitle) gTitle.textContent = state.group.name;
   const isAdmin = state.group.owner_id === state.user?.id || state.group.my_role === 'admin';
   if (rBadge) rBadge.textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
-  if (invCtrl) invCtrl.classList.toggle('hidden', !isAdmin);
+  if (invCtrl) {
+    invCtrl.classList.toggle('hidden', !isAdmin);
+    if (isAdmin && !document.getElementById('invite-link-box')) {
+      const linkBox = document.createElement('div');
+      linkBox.id = 'invite-link-box';
+      linkBox.style.marginTop = '12px';
+      linkBox.style.paddingTop = '12px';
+      linkBox.style.borderTop = '1px solid var(--border)';
+      linkBox.innerHTML = `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Быстрая ссылка-приглашение</div>
+        <div class="btn-row" style="margin-top:0;">
+          <button type="button" id="copy-invite-link-btn" class="btn-secondary btn-sm">🔗 Скопировать ссылку</button>
+          <button type="button" id="reset-invite-link-btn" class="btn-ghost btn-sm">🔄 Сбросить</button>
+        </div>
+      `;
+      invCtrl.appendChild(linkBox);
+
+      document.getElementById('copy-invite-link-btn').addEventListener('click', async () => {
+        let code = state.group.invite_code;
+        if (!code) {
+          code = Math.random().toString(36).substring(2, 10);
+          await sb.from('groups').update({ invite_code: code }).eq('id', state.group.id);
+          state.group.invite_code = code;
+        }
+        const url = `${window.location.origin}${window.location.pathname}?invite=${code}`;
+        await navigator.clipboard.writeText(url);
+        showToast('Ссылка-приглашение скопирована!');
+      });
+
+      document.getElementById('reset-invite-link-btn').addEventListener('click', async () => {
+        const newCode = Math.random().toString(36).substring(2, 10);
+        await sb.from('groups').update({ invite_code: newCode }).eq('id', state.group.id);
+        state.group.invite_code = newCode;
+        showToast('Старая ссылка отключена, создана новая');
+      });
+    }
+  }
 
   const list = document.getElementById('group-members-list');
   if (!list) return;
