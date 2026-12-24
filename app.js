@@ -310,6 +310,55 @@ function bindEvents() {
   });
 
   on('quick-theme-btn', 'click', cycleTheme);
+  const obScreen = document.getElementById('onboarding-screen');
+  if (obScreen) {
+    obScreen.querySelectorAll('button').forEach(btn => {
+      const txt = btn.textContent || '';
+      if (txt.includes('Далее') || txt.includes('Начать') || txt.includes('Завершить')) {
+        btn.addEventListener('click', async () => {
+          if (!state.user) return;
+          btn.disabled = true;
+          btn.textContent = 'Сохранение...';
+          try {
+            const inputs = obScreen.querySelectorAll('input[type="text"]');
+            const fullName = (inputs[0]?.value || '').trim() || state.profile?.full_name || 'Пользователь';
+            const groupName = (inputs[1]?.value || '').trim() || 'Семья';
+            const createGrpRadio = obScreen.querySelector('input[type="radio"]');
+            const wantGroup = !createGrpRadio || createGrpRadio.checked;
+
+            await sb.from('profiles').update({
+              full_name: fullName,
+              onboarding_completed: true
+            }).eq('id', state.user.id);
+
+            if (wantGroup && groupName) {
+              const inviteCode = Math.random().toString(36).substring(2, 10);
+              const { data: grp } = await sb.from('groups').insert({
+                name: groupName,
+                owner_id: state.user.id,
+                invite_code: inviteCode
+              }).select().single();
+              if (grp) {
+                await sb.from('group_members').insert({
+                  group_id: grp.id,
+                  user_id: state.user.id,
+                  role: 'admin'
+                });
+                localStorage.setItem('planer_active_group_id', grp.id);
+              }
+            }
+
+            await loadUserData();
+          } catch (e) {
+            showToast('Ошибка: ' + e.message);
+            btn.disabled = false;
+            btn.textContent = 'Далее →';
+          }
+        });
+      }
+    });
+  }
+
   const authForm = document.getElementById('auth-form');
   if (authForm && !document.getElementById('auth-privacy-note')) {
     const pNote = document.createElement('div');
