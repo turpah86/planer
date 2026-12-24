@@ -708,26 +708,29 @@ function renderTasksList() {
   if (document.getElementById('day-tasks-summary')) document.getElementById('day-tasks-summary').textContent = `Выполнено ${doneCount} из ${dayTasks.length} задач`;
   const ring = document.getElementById('day-ring-circle');
   if (ring) ring.style.strokeDashoffset = 163.36 - (pct / 100) * 163.36;
-    // Мини-сводка КБЖУ, Привычек и Целей на главной странице
   const summaryCard = document.getElementById('day-ring-percent')?.closest('.card');
   if (summaryCard) {
+    summaryCard.style.display = 'block';
+    const topRow = summaryCard.firstElementChild;
+    if (topRow && topRow.id !== 'planner-focus-mini-strip') {
+      topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;';
+    }
+
     let miniStrip = document.getElementById('planner-focus-mini-strip');
     if (!miniStrip) {
       miniStrip = document.createElement('div');
       miniStrip.id = 'planner-focus-mini-strip';
-      miniStrip.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);cursor:pointer;';
+      miniStrip.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);cursor:pointer;';
       miniStrip.title = 'Нажмите, чтобы открыть раздел Фокус';
       miniStrip.addEventListener('click', () => switchNavTab('habits'));
       summaryCard.appendChild(miniStrip);
     }
 
-    // 1. КБЖУ за выбранный день
     const dayFood = (state.foodLogs || []).filter(f => f.log_date === state.selectedDate);
     const eatenKcal = Math.round(dayFood.reduce((s, x) => s + (Number(x.kcal) || 0), 0));
     const normKcal = state.kbjuTarget?.kcal || 2000;
     const kcalPct = Math.min(100, Math.round((eatenKcal / normKcal) * 100));
 
-    // 2. Привычки за выбранную неделю
     const actHabits = (state.habits || []).filter(h => h.is_active !== false);
     const totalSlots = actHabits.length * 7;
     let doneSlots = 0;
@@ -739,8 +742,8 @@ function renderTasksList() {
     }
     const habPct = totalSlots ? Math.round((doneSlots / totalSlots) * 100) : 0;
 
-    // 3. Первая активная цель из Фокуса
-    const topGoal = (state.focusGoals || []).find(g => g.user_id === state.user?.id) || (state.focusGoals || []);
+    const myGoalsList = (state.focusGoals || []).filter(g => g.user_id === state.user?.id);
+    const topGoal = myGoalsList.length > 0 ? myGoalsList[0] : ((state.focusGoals || []).length > 0 ? state.focusGoals[0] : null);
     let goalVal = 'Нет цели', goalSub = '+ Добавить', goalPct = 0;
     if (topGoal) {
       if (topGoal.goal_type === 'save') {
@@ -757,50 +760,51 @@ function renderTasksList() {
         goalVal = `${cW} кг`;
         goalSub = `цель ${tW} кг`;
       } else {
-        const todayMs = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z').getTime();
-        const startMs = new Date((topGoal.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
+        const todayMs = new Date(getTodayLocalIso() + 'T12:00:00Z').getTime();
+        const startMs = new Date((topGoal.start_date || getTodayLocalIso()) + 'T12:00:00Z').getTime();
         const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
-        const ms = [3, 7, 14, 21, 30, 60, 90, 180, 365];
+        const ms = new Array(3, 7, 14, 21, 30, 60, 90, 180, 365);
         const nextM = ms.find(m => m > days) || (days + 30);
         goalPct = Math.min(100, Math.round((days / nextM) * 100));
         goalVal = `${days} дн.`;
-        goalSub = topGoal.goal_type === 'quit' ? `+${Math.round(((days * (Number(topGoal.daily_qty) || 0)) / 20) * (Number(topGoal.pack_price) || 0))} ₽` : topGoal.title;
+        goalSub = topGoal.goal_type === 'quit'
+          ? `+${Math.round(((days * (Number(topGoal.daily_qty) || 0)) / 20) * (Number(topGoal.pack_price) || 0))} ₽`
+          : (topGoal.title || 'Цель');
       }
     }
 
     const makeMiniRing = (p, color) => {
-      const r = 16, circ = 2 * Math.PI * r, off = circ - (p / 100) * circ;
-      return `<svg width="40" height="40" viewBox="0 0 40 40" style="transform:rotate(-90deg);flex-shrink:0;">
-        <circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--border)" stroke-width="4"/>
-        <circle cx="20" cy="20" r="${r}" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="${circ}" stroke-dashoffset="${off}" stroke-linecap="round"/>
+      const r = 15, circ = 2 * Math.PI * r, off = circ - (p / 100) * circ;
+      return `<svg width="36" height="36" viewBox="0 0 36 36" style="transform:rotate(-90deg);flex-shrink:0;">
+        <circle cx="18" cy="18" r="${r}" fill="none" stroke="var(--border)" stroke-width="3.5"/>
+        <circle cx="18" cy="18" r="${r}" fill="none" stroke="${color}" stroke-width="3.5" stroke-dasharray="${circ}" stroke-dashoffset="${off}" stroke-linecap="round"/>
       </svg>`;
     };
 
     miniStrip.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+      <div style="display:flex;align-items:center;gap:8px;background:var(--bg);padding:8px 10px;border-radius:12px;border:1px solid var(--border);">
         ${makeMiniRing(kcalPct, eatenKcal > normKcal ? '#ef4444' : 'var(--accent)')}
         <div style="min-width:0;">
-          <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🥗 ${eatenKcal}</div>
-          <div class="muted" style="font-size:10px;margin:0;">из ${normKcal} ккал</div>
+          <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🥗 ${eatenKcal}</div>
+          <div class="muted" style="font-size:11px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">из ${normKcal} ккал</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+      <div style="display:flex;align-items:center;gap:8px;background:var(--bg);padding:8px 10px;border-radius:12px;border:1px solid var(--border);">
         ${makeMiniRing(habPct, '#10b981')}
         <div style="min-width:0;">
-          <div style="font-size:11px;font-weight:700;">✨ ${habPct}%</div>
-          <div class="muted" style="font-size:10px;margin:0;">привычки</div>
+          <div style="font-size:12px;font-weight:700;">✨ ${habPct}%</div>
+          <div class="muted" style="font-size:11px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">привычки</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;background:var(--bg);padding:6px 8px;border-radius:10px;">
+      <div style="display:flex;align-items:center;gap:8px;background:var(--bg);padding:8px 10px;border-radius:12px;border:1px solid var(--border);">
         ${makeMiniRing(goalPct, '#f59e0b')}
         <div style="min-width:0;">
-          <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎯 ${goalVal}</div>
-          <div class="muted" style="font-size:10px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${goalSub}</div>
+          <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎯 ${goalVal}</div>
+          <div class="muted" style="font-size:11px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${goalSub}</div>
         </div>
       </div>
     `;
   }
-
 
   let filtered = dayTasks;
   if (state.taskFilter === 'personal') filtered = dayTasks.filter(t => !t.group_id);
