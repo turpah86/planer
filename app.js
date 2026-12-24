@@ -1043,12 +1043,13 @@ function renderFoodSection() {
 
   const trg = state.kbjuTarget;
   const pct = Math.min(100, Math.round((sum.kcal / (trg.kcal || 2000)) * 100));
+  const widgetSrc = 'https://calories100.ru' + '/widget/calories_calc?&bg_color=%23ffffff&btn_color=%23ffffff&res_bg_color=%23ffffff&need_add_button=on';
 
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <div>
         <h3 style="margin:0;">🥗 КБЖУ за день (${formatDateRu(state.selectedDate)})</h3>
-        <div class="muted" style="margin:2px 0 0;">Поиск по базе Open Food Facts</div>
+        <div class="muted" style="margin:2px 0 0;">Калькулятор продуктов Calories100.ru</div>
       </div>
       <button type="button" id="btn-calc-kbju-norm" class="btn-secondary btn-xs">⚙️ Норма</button>
     </div>
@@ -1061,18 +1062,19 @@ function renderFoodSection() {
       <div style="height:100%;width:${pct}%;background:${sum.kcal > trg.kcal ? '#ef4444' : 'var(--accent)'};"></div>
     </div>
 
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-      <input type="text" id="off-search-input" placeholder="Продукт (творог, банан, курица)..." style="flex:1 1 200px;" />
-      <button type="button" id="off-search-btn" class="btn-primary btn-sm">Найти</button>
-      <button type="button" id="off-manual-btn" class="btn-ghost btn-sm">+ Вручную</button>
+    <div style="margin-bottom:8px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#ffffff;">
+      <iframe id="calories_calc_iframe" width="100%" height="300" frameborder="0" style="width:1px;min-width:100%;font-size:0.8em;display:block;" scrolling="no" src="${widgetSrc}" referrerpolicy="no-referrer-when-downgrade"></iframe>
     </div>
-    <div id="off-search-results" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span class="muted" style="font-size:11px;">Калькулятор: <a href="https://calories100.ru" target="_blank">calories100.ru</a></span>
+      <button type="button" id="off-manual-btn" class="btn-primary btn-xs">+ Записать итог в дневник</button>
+    </div>
 
     <div style="display:flex;flex-direction:column;gap:6px;">
       ${dayFood.map(item => `
         <div class="settings-item" data-flid="${item.id}">
           <div>
-            <strong>${item.title}</strong> (${item.grams} г)
+            <strong>${item.title}</strong>
             <div class="muted" style="margin:0;">${Math.round(item.kcal)} ккал • Б ${item.protein}г / Ж ${item.fat}г / У ${item.carbs}г</div>
           </div>
           <button type="button" class="mini-icon-btn danger fl-del">✕</button>
@@ -1083,79 +1085,39 @@ function renderFoodSection() {
 
   document.getElementById('btn-calc-kbju-norm')?.addEventListener('click', calcKbjuNormModal);
 
-  const runSearch = async () => {
-    const q = document.getElementById('off-search-input')?.value.trim();
-    const resBox = document.getElementById('off-search-results');
-    if (!q || !resBox) return;
-    resBox.innerHTML = '<div class="muted">Ищем в базе Open Food Facts...</div>';
-    try {
-      const url = 'https://openfoodfacts.org' + '/cgi/search.pl?search_terms=' + encodeURIComponent(q) + '&search_simple=1&action=process&json=1&page_size=6&fields=product_name,product_name_ru,nutriments';
-      const resp = await fetch(url);
-      const json = await resp.json();
-      const items = (json.products || []).filter(p => p.nutriments && (p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal']));
-      if (!items.length) {
-        resBox.innerHTML = '<div class="muted">Ничего не найдено. Нажмите «+ Вручную», чтобы записать блюдо.</div>';
-        return;
-      }
-      resBox.innerHTML = items.map((p, i) => {
-        const name = p.product_name_ru || p.product_name || q;
-        const k = Math.round(Number(p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal'] || 0));
-        const pr = Math.round(Number(p.nutriments.proteins_100g || 0) * 10) / 10;
-        const ft = Math.round(Number(p.nutriments.fat_100g || 0) * 10) / 10;
-        const cb = Math.round(Number(p.nutriments.carbohydrates_100g || 0) * 10) / 10;
-        return `
-          <div class="mention-item" style="display:flex;justify-content:space-between;align-items:center;" data-pidx="${i}">
-            <div>
-              <strong>${name}</strong>
-              <div class="muted" style="margin:0;">На 100г: ${k} ккал (Б:${pr} Ж:${ft} У:${cb})</div>
-            </div>
-            <button type="button" class="btn-secondary btn-xs">+ Добавить</button>
-          </div>
-        `;
-      }).join('');
-
-      resBox.querySelectorAll('.mention-item').forEach(el => {
-        el.addEventListener('click', async () => {
-          const p = items[Number(el.dataset.pidx)];
-          const name = p.product_name_ru || p.product_name || q;
-          const grams = Number(prompt(`Сколько грамм съели (${name})?`, '150') || 0);
-          if (!grams) return;
-          const mult = grams / 100;
-          const k100 = Number(p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal'] || 0);
-          const entry = {
-            id: crypto.randomUUID(),
-            user_id: state.user.id,
-            log_date: state.selectedDate,
-            title: name,
-            grams,
-            kcal: Math.round(k100 * mult),
-            protein: Math.round(Number(p.nutriments.proteins_100g || 0) * mult * 10) / 10,
-            fat: Math.round(Number(p.nutriments.fat_100g || 0) * mult * 10) / 10,
-            carbs: Math.round(Number(p.nutriments.carbohydrates_100g || 0) * mult * 10) / 10
-          };
-          state.foodLogs.push(entry);
-          resBox.innerHTML = '';
-          saveCache();
-          renderFoodSection();
-          await sb.from('food_logs').insert(entry);
-        });
-      });
-    } catch (e) {
-      resBox.innerHTML = '<div class="muted">Ошибка связи с базой. Используйте «+ Вручную».</div>';
-    }
-  };
-
-  document.getElementById('off-search-btn')?.addEventListener('click', runSearch);
-  document.getElementById('off-search-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+  const cIframe = document.getElementById('calories_calc_iframe');
+  if (cIframe) {
+    cIframe.onload = () => {
+      cIframe.contentWindow?.postMessage({ url: parent.document.URL }, '*');
+    };
+  }
+  if (!window._cal100Listener) {
+    window._cal100Listener = true;
+    window.addEventListener('message', (event) => {
+      const h = event.data && event.data['height_widget_calories_calc'];
+      const fr = document.getElementById('calories_calc_iframe');
+      if (h && fr) fr.style.height = h + 'px';
+    });
+  }
 
   document.getElementById('off-manual-btn')?.addEventListener('click', async () => {
-    const title = prompt('Название блюда / продукта:', 'Обед');
+    const title = prompt('Прием пищи или блюдо (например: Обед / Рацион):', 'Обед');
     if (!title) return;
-    const kcal = Number(prompt('Калорийность порции (ккал):', '450') || 0);
-    const protein = Number(prompt('Белки (г, можно 0):', '25') || 0);
-    const fat = Number(prompt('Жиры (г, можно 0):', '15') || 0);
-    const carbs = Number(prompt('Углеводы (г, можно 0):', '45') || 0);
-    const entry = { id: crypto.randomUUID(), user_id: state.user.id, log_date: state.selectedDate, title: title.trim(), grams: 100, kcal, protein, fat, carbs };
+    const kcal = Number(prompt('Итого калорий (ккал):', '450') || 0);
+    const protein = Number(prompt('Белки (г):', '25') || 0);
+    const fat = Number(prompt('Жиры (г):', '15') || 0);
+    const carbs = Number(prompt('Углеводы (г):', '45') || 0);
+    const entry = {
+      id: crypto.randomUUID(),
+      user_id: state.user.id,
+      log_date: state.selectedDate,
+      title: title.trim(),
+      grams: 100,
+      kcal,
+      protein,
+      fat,
+      carbs
+    };
     state.foodLogs.push(entry);
     saveCache();
     renderFoodSection();
