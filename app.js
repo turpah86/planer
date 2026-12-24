@@ -988,68 +988,6 @@ function renderFocusSection() {
 }
 
 state.foodLogs = state.foodLogs || [];
-state.kbjuTarget = JSON.parse(localStorage.getItem('planer_kbju_target') || '{"kcal":2000,"p":130,"f":65,"c":220}');
-
-async function loadFoodLogs() {
-  if (!state.user) return;
-  const { data } = await sb.from('food_logs').select('*').order('created_at', { ascending: true });
-  if (data) {
-    state.foodLogs = data;
-    saveCache();
-  }
-}
-
-function calcKbjuNormModal() {
-  const sex = prompt('Ваш пол (м / ж):', 'м');
-  if (!sex) return;
-  const age = Number(prompt('Возраст (лет):', '32') || 30);
-  const height = Number(prompt('Рост (см):', '178') || 175);
-  const weight = Number(prompt('Текущий вес (кг):', '82') || 75);
-  const goal = prompt('Цель:\n1 — Сбросить вес (-15% ккал)\n2 — Поддерживать вес\n3 — Набрать массу (+15% ккал)', '1');
-
-  let bmr = (10 * weight) + (6.25 * height) - (5 * age) + (sex.trim().toLowerCase().startsWith('ж') ? -161 : 5);
-  let tdee = bmr * 1.375;
-  if (goal === '1') tdee *= 0.85;
-  if (goal === '3') tdee *= 1.15;
-
-  const kcal = Math.round(tdee);
-  const p = Math.round(weight * 1.6);
-  const f = Math.round(weight * 0.9);
-  const c = Math.max(50, Math.round((kcal - (p * 4 + f * 9)) / 4));
-
-  state.kbjuTarget = { kcal, p, f, c };
-  localStorage.setItem('planer_kbju_target', JSON.stringify(state.kbjuTarget));
-  renderFoodSection();
-  showToast(`Норма рассчитана: ${kcal} ккал/день`);
-}
-
-function renderFoodSection() {
-  const habitsTab = document.getElementById('tab-habits');
-  if (!habitsTab) return;
-
-  let box = document.getElementById('food-kbju-container');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'food-kbju-container';
-    box.className = 'card';
-    box.style.marginBottom = '16px';
-    const focusBox = document.getElementById('focus-goals-container');
-    if (focusBox && focusBox.nextSibling) habitsTab.insertBefore(box, focusBox.nextSibling);
-    else habitsTab.insertBefore(box, habitsTab.firstChild);
-  }
-
-  const dayFood = state.foodLogs.filter(f => f.log_date === state.selectedDate);
-  const sum = dayFood.reduce((acc, item) => ({
-    kcal: acc.kcal + (Number(item.kcal) || 0),
-    p: acc.p + (Number(item.protein) || 0),
-    f: acc.f + (Number(item.fat) || 0),
-    c: acc.c + (Number(item.carbs) || 0)
-  }), { kcal: 0, p: 0, f: 0, c: 0 });
-
-  const trg = state.kbjuTarget;
-  const pct = Math.min(100, Math.round((sum.kcal / (trg.kcal || 2000)) * 100));
-
-state.foodLogs = state.foodLogs || [];
 state.customFoods = state.customFoods || JSON.parse(localStorage.getItem('planer_custom_foods') || '[]');
 state.kbjuTarget = JSON.parse(localStorage.getItem('planer_kbju_target') || '{"kcal":2000,"p":130,"f":65,"c":220}');
 let cachedFoodsRu = null;
