@@ -547,7 +547,7 @@ async function renderGroup() {
     const isAdmin = state.group.owner_id === state.user.id || state.group.my_role === 'admin';
     if (document.getElementById('group-title-display')) document.getElementById('group-title-display').textContent = state.group.name;
     if (document.getElementById('group-role-badge')) document.getElementById('group-role-badge').textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
-        const rBadgeEl = document.getElementById('group-role-badge');
+    const rBadgeEl = document.getElementById('group-role-badge');
     let delGrpBtn = document.getElementById('btn-delete-active-group');
     if (isAdmin && !delGrpBtn && rBadgeEl && rBadgeEl.parentElement) {
       delGrpBtn = document.createElement('button');
