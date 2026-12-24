@@ -635,6 +635,7 @@ function renderAll() {
   renderHabits();
   renderBudget();
   renderSettings();
+  renderGroup();
 }
 
 function renderPlanner() {
