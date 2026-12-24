@@ -287,6 +287,8 @@ function bindEvents() {
   });
 
   on('quick-theme-btn', 'click', cycleTheme);
+  on('tx-type', 'change', renderBudget);
+
 
   const taskInput = document.getElementById('new-task-input');
   if (taskInput) {
