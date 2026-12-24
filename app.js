@@ -25,8 +25,8 @@ const state = {
     { name: 'Зарплата', type: 'income' },
     { name: 'Подработка', type: 'income' }
   ],
-  selectedDate: '2027-01-04',
-  weekStart: '2027-01-04',
+  selectedDate: getTodayLocalIso(),
+  weekStart: getMondayIso(getTodayLocalIso()),
   taskFilter: 'all',
   newTaskShared: false,
   mentionedUserId: null,
@@ -129,6 +129,22 @@ function addDays(iso, days) {
   const d = new Date(iso + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function getMondayIso(iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const day = d.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setUTCDate(d.getUTCDate() + diff);
+  return d.toISOString().slice(0, 10);
+}
+
+function getTodayLocalIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function getWeekNumber2027(weekStartIso) {
