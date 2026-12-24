@@ -310,6 +310,15 @@ function bindEvents() {
   });
 
   on('quick-theme-btn', 'click', cycleTheme);
+  const authForm = document.getElementById('auth-form');
+  if (authForm && !document.getElementById('auth-privacy-note')) {
+    const pNote = document.createElement('div');
+    pNote.id = 'auth-privacy-note';
+    pNote.className = 'muted';
+    pNote.style.cssText = 'font-size:11px;text-align:center;margin-top:12px;line-height:1.4;';
+    pNote.innerHTML = 'Продолжая, вы соглашаетесь с <a href="privacy.html" target="_blank" style="color:var(--accent);text-decoration:underline;">Политикой конфиденциальности</a>';
+    authForm.appendChild(pNote);
+  }
   on('tx-type', 'change', renderBudget);
 
 
@@ -1552,7 +1561,7 @@ function renderSettings() {
     devFooter.id = 'app-author-footer';
     devFooter.className = 'muted';
     devFooter.style.cssText = 'text-align:center;font-size:12px;margin:20px 0 80px;opacity:0.75;';
-    devFooter.textContent = 'Разработчик: Пермяков А.Н.';
+    devFooter.innerHTML = 'Разработчик: Пермяков А.Н. • <a href="privacy.html" target="_blank" style="color:var(--accent);text-decoration:underline;">Политика конфиденциальности</a>';
     settingsTab.appendChild(devFooter);
   }
 }
