@@ -752,17 +752,18 @@ async function loadFocusGoals() {
 }
 
 async function createFocusGoalModal() {
-  const typeChoice = prompt('Выберите тип цели (введите цифру):\n1 — 🚭 Отказ от привычки / сигарет (счетчик дней и экономии)\n2 — 💰 Накопить сумму (копилка в ₽)\n3 — 🔥 Серия дней подряд (10 000 шагов, без сахара и др.)', '1');
+  const typeChoice = prompt('Выберите тип цели (введите цифру):\n1 — 🚭 Отказ от привычки / сигарет (счетчик дней и экономии)\n2 — 💰 Накопить сумму (копилка в ₽)\n3 — 🔥 Серия дней подряд (10 000 шагов, без сахара и др.)\n4 — ⚖️ Сбросить или набрать вес (кг)', '1');
   if (!typeChoice) return;
-  const goal_type = typeChoice.trim() === '2' ? 'save' : (typeChoice.trim() === '3' ? 'streak' : 'quit');
+  const c = typeChoice.trim();
+  const goal_type = c === '2' ? 'save' : (c === '3' ? 'streak' : (c === '4' ? 'weight' : 'quit'));
 
-  const defaultTitle = goal_type === 'quit' ? 'Бросить курить' : (goal_type === 'save' ? 'Накопить на цель' : '10 000 шагов каждый день');
+  const defaultTitle = goal_type === 'quit' ? 'Бросить курить' : (goal_type === 'save' ? 'Накопить на цель' : (goal_type === 'weight' ? 'Сбросить вес до цели' : '10 000 шагов каждый день'));
   const title = prompt('Название цели:', defaultTitle);
   if (!title || !title.trim()) return;
 
   const todayIso = new Date().toISOString().slice(0, 10);
   let start_date = todayIso;
-  let daily_qty = 0, pack_price = 0, target_amount = 0;
+  let daily_qty = 0, pack_price = 0, target_amount = 0, current_amount = 0;
 
   if (goal_type === 'quit') {
     const dIn = prompt('Дата начала отказа (ГГГГ-ММ-ДД):', todayIso);
@@ -771,6 +772,10 @@ async function createFocusGoalModal() {
     pack_price = Number(prompt('Цена одной пачки (20 шт.) в рублях (например, 220):', '220') || 0);
   } else if (goal_type === 'save') {
     target_amount = Number(prompt('Какую сумму нужно накопить (в ₽)?', '50000') || 0);
+  } else if (goal_type === 'weight') {
+    daily_qty = Number(prompt('Ваш стартовый вес сейчас (в кг, например 88.5):', '85') || 0);
+    target_amount = Number(prompt('Желаемый вес (в кг, например 78):', '78') || 0);
+    current_amount = daily_qty;
   } else {
     const dIn = prompt('Дата старта серии (ГГГГ-ММ-ДД):', todayIso);
     if (dIn) start_date = dIn.trim();
@@ -840,7 +845,29 @@ function renderFocusSection() {
             </div>
           `;
         }
-
+                if (g.goal_type === 'weight') {
+          const startW = Number(g.daily_qty) || 0;
+          const targetW = Number(g.target_amount) || 0;
+          const curW = Number(g.current_amount) || startW;
+          const totalDiff = Math.abs(startW - targetW) || 1;
+          const doneDiff = startW > targetW ? Math.max(0, startW - curW) : Math.max(0, curW - startW);
+          const pct = Math.min(100, Math.round((doneDiff / totalDiff) * 100));
+          const leftW = Math.abs(curW - targetW).toFixed(1);
+          return `
+            <div class="habit-row-card" data-fgid="${g.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong>⚖️ ${g.title}</strong>
+                <button type="button" class="mini-icon-btn danger fg-del">✕</button>
+              </div>
+              <div style="font-size:14px;margin-bottom:6px;">Сейчас: <strong>${curW} кг</strong> → Цель: <strong>${targetW} кг</strong> (осталось ${leftW} кг • ${pct}%)</div>
+              <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:10px;">
+                <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
+              </div>
+              <button type="button" class="btn-secondary btn-xs fg-weigh">⚖️ Записать новый вес</button>
+            </div>
+          `;
+        }
+        
         const startMs = new Date((g.start_date || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z').getTime();
         const days = Math.max(0, Math.floor((todayMs - startMs) / 86400000));
         const milestones =;
@@ -921,6 +948,16 @@ function renderFocusSection() {
       await sb.from('focus_goals').update({ current_amount: fg.current_amount }).eq('id', fg.id);
     });
 
+    card.querySelector('.fg-weigh')?.addEventListener('click', async () => {
+      const nw = Number(prompt('Введите текущий вес на весах (в кг):', String(fg.current_amount || fg.daily_qty)) || 0);
+      if (!nw) return;
+      fg.current_amount = nw;
+      saveCache();
+      renderHabits();
+      showToast(`Вес обновлен: ${nw} кг`);
+      await sb.from('focus_goals').update({ current_amount: nw }).eq('id', fg.id);
+    });
+    
     card.querySelector('.fg-to-budget')?.addEventListener('click', async (e) => {
       const rub = Number(e.target.dataset.rub || 0);
       if (!rub) return;
