@@ -274,7 +274,7 @@ async function loadUserData(silent = false) {
       state.group = state.allGroups.find(g => g.id === savedGid) || state.allGroups[0] || null;
 
       if (state.group) {
-        const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', state.group.id);
+        const { data: allMem } = await sb.from('group_members').select('group_id, user_id, role').eq('group_id', state.group.id);
         const userIds = (allMem || []).map(m => m.user_id);
         const { data: profs } = userIds.length
           ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
@@ -1277,7 +1277,7 @@ async function selectActiveGroup(gid) {
   state.group = target;
   localStorage.setItem('planer_active_group_id', gid);
 
-  const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', gid);
+  const { data: allMem } = await sb.from('group_members').select('group_id, user_id, role').eq('group_id', gid);
   const userIds = (allMem || []).map(m => m.user_id);
   const { data: profs } = userIds.length
     ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
