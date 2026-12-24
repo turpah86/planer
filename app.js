@@ -27,7 +27,7 @@ const state = {
   group: null,
   groupRole: null,
   groupMembers: [],
-  weekIndex: 0, // 0..51 для 2027 года (Неделя 1 начинается 4 января 2027)
+  weekIndex: 0,
   selectedDate: '2027-01-04',
   taskFilter: 'all',
   newTaskShared: false,
@@ -42,7 +42,6 @@ const state = {
   realtimeSub: null
 };
 
-// --- ИНИЦИАЛИЗАЦИЯ ---
 document.addEventListener('DOMContentLoaded', async () => {
   initAuthUI();
   initOnboardingUI();
@@ -74,7 +73,6 @@ function showToast(msg) {
   el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 
-// --- ТЕМЫ ОФОРМЛЕНИЯ ---
 function applyThemeLocally(themeKey) {
   const key = THEMES_META[themeKey] ? themeKey : 'ice';
   document.documentElement.setAttribute('data-theme', key);
@@ -109,7 +107,6 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// --- АВТОРИЗАЦИЯ ---
 function initAuthUI() {
   let mode = 'login';
   const tabs = document.querySelectorAll('#auth-tabs .tab-btn');
@@ -157,7 +154,6 @@ async function logoutUser() {
   location.reload();
 }
 
-// --- ЗАГРУЗКА ПРОФИЛЯ И ДАННЫХ ---
 async function bootUserApp() {
   showScreen('loader-screen');
 
@@ -207,7 +203,6 @@ async function bootUserApp() {
   showScreen('app-screen');
 }
 
-// --- ОНБОРДИНГ ---
 function initOnboardingUI() {
   document.querySelectorAll('input[name="ob-space-mode"]').forEach(radio => {
     radio.addEventListener('change', (e) => {
@@ -306,7 +301,6 @@ window.finishOnboarding = async function() {
   }
 };
 
-// --- КАЛЕНДАРЬ 2027 (52 НЕДЕЛИ С 4 ЯНВАРЯ 2027) ---
 function init2027CalendarPosition() {
   const now = new Date();
   if (now.getFullYear() === 2027) {
@@ -353,7 +347,6 @@ window.selectDay = async function(isoDate) {
   renderHabits();
 };
 
-// --- АВТОПЕРЕНОС НЕВЫПОЛНЕННЫХ ЗАДАЧ ---
 async function runAutoCarryover() {
   const todayStr = new Date().getFullYear() === 2027 ? formatDateISO(new Date()) : '2027-01-04';
   await sb
@@ -365,7 +358,6 @@ async function runAutoCarryover() {
     .lt('task_date', todayStr);
 }
 
-// --- ЗАГРУЗКА ДАННЫХ И REALTIME ---
 async function loadGroupInfo() {
   const { data: memberships } = await sb
     .from('group_members')
@@ -457,7 +449,6 @@ function setupRealtime() {
     .subscribe();
 }
 
-// --- РЕНДЕР ВСЕХ ЭКРАНОВ ---
 function renderAll() {
   document.getElementById('header-user-greeting').textContent = `Привет, ${state.profile?.display_name || 'Пользователь'}!`;
   renderPlanner();
@@ -467,7 +458,6 @@ function renderAll() {
   renderSettingsTab();
 }
 
-// --- ВКЛАДКА 1: ПЛАНЕР ---
 function renderPlanner() {
   const weekDays = getWeekDates(state.weekIndex);
   const monthsShort = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -486,7 +476,6 @@ function renderPlanner() {
   document.getElementById('selected-day-title').textContent =
     `${daysFull[selObj.getDay()]}, ${selObj.getDate()} ${monthsShort[selObj.getMonth()]}`;
 
-  // Полоса дней недели
   const strip = document.getElementById('days-strip');
   strip.innerHTML = weekDays.map((d, idx) => {
     const iso = formatDateISO(d);
@@ -497,7 +486,6 @@ function renderPlanner() {
     </button>`;
   }).join('');
 
-  // Фильтрация задач выбранного дня
   let dayTasks = state.tasks.filter(t => t.task_date === state.selectedDate);
   const totalCount = dayTasks.length;
   const doneCount = dayTasks.filter(t => t.is_done).length;
@@ -547,7 +535,6 @@ function renderPlanner() {
     }).join('');
   }
 
-  // Цели недели
   const goalsEl = document.getElementById('weekly-goals-list');
   if (!state.weeklyGoals.length) {
     goalsEl.innerHTML = `<p class="muted" style="margin:0;">Добавьте 2–3 главные цели на эту неделю.</p>`;
@@ -583,7 +570,6 @@ window.toggleNewTaskVisibility = function() {
   btn.classList.toggle('shared', state.newTaskShared);
 };
 
-// --- УПОМИНАНИЯ @ ---
 function initMentionInput() {
   const input = document.getElementById('new-task-input');
   input.addEventListener('input', () => {
@@ -642,7 +628,6 @@ window.selectMentionMember = function(userId, name) {
   input.value = (atIndex !== -1 ? val.slice(0, atIndex) : val) + `@${name} `;
   state.selectedMentionUserId = userId;
 
-  // Автоматически делаем задачу видимой для группы
   if (state.group && !state.newTaskShared) {
     state.newTaskShared = true;
     const btn = document.getElementById('task-visibility-toggle');
@@ -658,7 +643,6 @@ function highlightMentions(safeText) {
   return safeText.replace(/(@[А-Яа-яЁёA-Za-z0-9_-]+)/g, '<span class="mention-badge">$1</span>');
 }
 
-// --- CRUD ЗАДАЧ ---
 window.createTask = async function() {
   const input = document.getElementById('new-task-input');
   const title = input.value.trim();
@@ -731,7 +715,6 @@ window.deleteTask = async function(taskId) {
   renderPlanner();
 };
 
-// --- НАПОМИНАНИЕ В ТЕЛЕФОН (ICS С БУДИЛЬНИКОМ ДЛЯ iOS / ANDROID) ---
 window.sendTaskToPhoneCalendar = function(taskId) {
   const task = state.tasks.find(t => t.id === taskId);
   if (!task) return;
@@ -744,7 +727,8 @@ window.sendTaskToPhoneCalendar = function(taskId) {
   const endHour = String((Number(hh) + 1) % 24).padStart(2, '0');
   const endStamp = `${dateCompact}T${endHour}${mm}00`;
 
-  const icsContent = [
+  const cleanSummary = task.title.split('\r').join(' ').split('\n').join(' ');
+  const icsLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Planer2027//RU',
@@ -753,8 +737,7 @@ window.sendTaskToPhoneCalendar = function(taskId) {
     `DTSTAMP:${startStamp}`,
     `DTSTART:${startStamp}`,
     `DTEND:${endStamp}`,
-    `SUMMARY:${task.title.replace(/[
-]+/g, ' ')}`,
+    `SUMMARY:${cleanSummary}`,
     'DESCRIPTION:Напоминание из Планера 2027',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
@@ -763,10 +746,9 @@ window.sendTaskToPhoneCalendar = function(taskId) {
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR'
-  ].join('
-');
+  ];
 
-  const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+  const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -778,7 +760,6 @@ window.sendTaskToPhoneCalendar = function(taskId) {
   showToast(`Событие создано (сигнал за ${reminderMin} мин) 🔔`);
 };
 
-// --- ВКЛАДКА 2: ПРИВЫЧКИ И СОСТОЯНИЕ ---
 function renderHabits() {
   const weekDays = getWeekDates(state.weekIndex);
   const daysShort = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -811,7 +792,6 @@ function renderHabits() {
     document.getElementById('habits-week-percent').textContent = `${pct}% за неделю`;
   }
 
-  // Сон и настроение
   document.getElementById('wellness-date-label').textContent = `Дата: ${state.selectedDate}`;
   const sleep = state.wellnessLog?.sleep_score ?? 7;
   const mood = state.wellnessLog?.mood_score ?? 8;
@@ -858,7 +838,6 @@ window.saveWellnessLog = async function() {
   showToast('Состояние сохранено');
 };
 
-// --- ВКЛАДКА 3: БЮДЖЕТ (₽) ---
 window.setBudgetScope = function(scope) {
   if (scope === 'group' && !state.group) {
     showToast('Сначала создайте группу во вкладке «Группа»');
@@ -955,7 +934,6 @@ window.deleteTransaction = async function(id) {
   renderBudget();
 };
 
-// --- ВКЛАДКА 4: ГРУППА / АДМИН-ПАНЕЛЬ ---
 function renderGroupTab() {
   const noGroup = document.getElementById('no-group-box');
   const adminBox = document.getElementById('group-admin-box');
@@ -1057,7 +1035,6 @@ window.removeGroupMember = async function(memberRowId) {
   showToast('Участник удален из группы');
 };
 
-// --- ВКЛАДКА 5: НАСТРОЙКИ ---
 function renderSettingsTab() {
   if (!state.profile) return;
   document.getElementById('settings-display-name').value = state.profile.display_name || '';
@@ -1069,7 +1046,6 @@ function renderSettingsTab() {
     p.classList.toggle('active', p.dataset.theme === currentTheme);
   });
 
-  // Список привычек
   const habitsEl = document.getElementById('settings-habits-list');
   habitsEl.innerHTML = state.habits.map(h => `
     <div class="settings-item">
@@ -1078,7 +1054,6 @@ function renderSettingsTab() {
     </div>
   `).join('');
 
-  // Категории бюджета
   const cats = state.profile.budget_categories?.length ? state.profile.budget_categories : DEFAULT_CATEGORIES;
   const catsEl = document.getElementById('settings-categories-list');
   catsEl.innerHTML = cats.map((c, idx) => `
@@ -1176,8 +1151,7 @@ window.exportDataToCSV = function() {
     ...state.tasks.map(t => ['Задача', t.task_date, t.title, t.is_done ? 'Выполнено' : 'В работе', t.group_id ? 'Группа' : 'Лично']),
     ...state.transactions.map(tx => ['Бюджет', tx.tx_date, tx.category, `${tx.tx_type === 'income' ? '+' : '-'}${tx.amount} ₽`, tx.group_id ? 'Семья' : 'Личный'])
   ];
-  const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('
-');
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).split('"').join('""')}"`).join(';')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1187,7 +1161,6 @@ window.exportDataToCSV = function() {
   URL.revokeObjectURL(url);
 };
 
-// --- НАВИГАЦИЯ ---
 window.switchNavTab = function(tabKey) {
   document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
   document.getElementById(`tab-${tabKey}`)?.classList.add('active');
