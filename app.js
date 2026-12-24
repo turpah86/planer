@@ -632,6 +632,70 @@ async function createNewGroup() {
   showToast('Группа создана!');
   await loadUserData();
 }
+
+async function saveProfileSettings() {
+  const full_name = (document.getElementById('settings-display-name') || document.getElementById('settings-name'))?.value.trim() || '';
+  const auto_carryover = document.getElementById('settings-carryover')?.checked !== false;
+  const reminder_minutes = Number(document.getElementById('settings-reminder-min')?.value || 15);
+  state.profile = { ...state.profile, full_name, auto_carryover, reminder_minutes, theme: state.theme };
+  saveCache();
+  renderHeader();
+  showToast('Настройки сохранены');
+  await sb.from('profiles').update({ full_name, auto_carryover, reminder_minutes, theme: state.theme }).eq('id', state.user.id);
+}
+
+async function addHabitFromSettings() {
+  const inp = document.getElementById('settings-new-habit');
+  const title = inp ? inp.value.trim() : '';
+  if (!title) return;
+  const habit = { id: crypto.randomUUID(), user_id: state.user.id, title, icon: '✨', is_active: true };
+  state.habits.push(habit);
+  if (inp) inp.value = '';
+  saveCache();
+  renderSettings();
+  renderHabits();
+  await sb.from('habits').insert(habit);
+}
+
+async function addCategoryFromSettings() {
+  const inp = document.getElementById('settings-new-cat');
+  const name = inp ? inp.value.trim() : '';
+  const type = document.getElementById('settings-new-cat-type')?.value || 'expense';
+  if (!name) return;
+  state.categories.push({ name, type });
+  if (inp) inp.value = '';
+  saveCache();
+  renderSettings();
+  renderBudgetCategoriesSelect();
+  await sb.from('profiles').update({ budget_categories: state.categories }).eq('id', state.user.id);
+}
+
+async function changeUserPassword() {
+  const inp = document.getElementById('settings-new-password');
+  const pw = inp ? inp.value : '';
+  if (pw.length < 6) return showToast('Пароль должен быть не менее 6 символов');
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) showToast('Ошибка: ' + error.message);
+  else {
+    if (inp) inp.value = '';
+    showToast('Пароль успешно изменен');
+  }
+}
+
+async function logoutUser() {
+  localStorage.removeItem(CACHE_KEY);
+  await sb.auth.signOut();
+  location.reload();
+}
+
+window.saveProfileSettings = saveProfileSettings;
+window.addHabitFromSettings = addHabitFromSettings;
+window.addBudgetCategoryFromSettings = addCategoryFromSettings;
+window.addCategoryFromSettings = addCategoryFromSettings;
+window.changeUserPassword = changeUserPassword;
+window.logoutUser = logoutUser;
+
+
 function renderBudgetCategoriesSelect() {
   const typeEl = document.getElementById('tx-type');
   const sel = document.getElementById('tx-category');
