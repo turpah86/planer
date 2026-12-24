@@ -1542,6 +1542,15 @@ function renderSettings() {
     });
     secBox.insertBefore(btn, secBox.firstChild);
   }
+  const settingsTab = document.getElementById('tab-settings');
+  if (settingsTab && !document.getElementById('app-author-footer')) {
+    const devFooter = document.createElement('div');
+    devFooter.id = 'app-author-footer';
+    devFooter.className = 'muted';
+    devFooter.style.cssText = 'text-align:center;font-size:12px;margin:20px 0 80px;opacity:0.75;';
+    devFooter.textContent = 'Разработчик: Пермяков А.Н.';
+    settingsTab.appendChild(devFooter);
+  }
 }
 
 async function saveProfileSettings() {
