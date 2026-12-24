@@ -244,6 +244,11 @@ async function loadUserData() {
 
     await loadFocusGoals();
     await loadFoodLogs();
+    const { data: cfData } = await sb.from('custom_foods').select('*').order('created_at', { ascending: false });
+    if (cfData) {
+      state.customFoods = cfData.map(x => ({ n: x.name, k: Number(x.kcal), p: Number(x.protein), f: Number(x.fat), c: Number(x.carbs) }));
+      localStorage.setItem('planer_custom_foods', JSON.stringify(state.customFoods));
+    }
     showScreen('app-screen');
     await renderGroup();
     saveCache();
@@ -1135,6 +1140,259 @@ function renderFoodSection() {
   });
 }
 
+state.foodLogs = state.foodLogs || [];
+state.customFoods = state.customFoods || JSON.parse(localStorage.getItem('planer_custom_foods') || '[]');
+state.kbjuTarget = JSON.parse(localStorage.getItem('planer_kbju_target') || '{"kcal":2000,"p":130,"f":65,"c":220}');
+let cachedFoodsRu = null;
+
+async function loadFoodLogs() {
+  if (!state.user) return;
+  const { data } = await sb.from('food_logs').select('*').order('created_at', { ascending: true });
+  if (data) {
+    state.foodLogs = data;
+    saveCache();
+  }
+}
+
+async function getFoodsRu() {
+  if (cachedFoodsRu) return cachedFoodsRu;
+  try {
+    const resp = await fetch('foods_ru.csv');
+    if (!resp.ok) return [];
+    const text = await resp.text();
+    const lines = text.split(/\r?\n/);
+    const list = [];
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      let name = '', rest = '';
+      if (line.startsWith('"')) {
+        const endQ = line.indexOf('",');
+        if (endQ === -1) continue;
+        name = line.slice(1, endQ);
+        rest = line.slice(endQ + 2);
+      } else {
+        const firstComma = line.indexOf(',');
+        if (firstComma === -1) continue;
+        name = line.slice(0, firstComma);
+        rest = line.slice(firstComma + 1);
+      }
+      const cols = rest.split(',');
+      list.push({
+        n: name.trim(),
+        p: parseFloat(cols[0]) || 0,
+        f: parseFloat(cols[1]) || 0,
+        c: parseFloat(cols[2]) || 0,
+        k: Math.round(parseFloat(cols[3]) || 0)
+      });
+    }
+    cachedFoodsRu = list;
+    return list;
+  } catch (e) {
+    return [];
+  }
+}
+
+function calcKbjuNormModal() {
+  const sex = prompt('Ваш пол (м / ж):', 'м');
+  if (!sex) return;
+  const age = Number(prompt('Возраст (лет):', '32') || 30);
+  const height = Number(prompt('Рост (см):', '178') || 175);
+  const weight = Number(prompt('Текущий вес (кг):', '82') || 75);
+  const goal = prompt('Цель:\n1 — Сбросить вес (-15% ккал)\n2 — Поддерживать вес\n3 — Набрать массу (+15% ккал)', '1');
+
+  let bmr = (10 * weight) + (6.25 * height) - (5 * age) + (sex.trim().toLowerCase().startsWith('ж') ? -161 : 5);
+  let tdee = bmr * 1.375;
+  if (goal === '1') tdee *= 0.85;
+  if (goal === '3') tdee *= 1.15;
+
+  const kcal = Math.round(tdee);
+  const p = Math.round(weight * 1.6);
+  const f = Math.round(weight * 0.9);
+  const c = Math.max(50, Math.round((kcal - (p * 4 + f * 9)) / 4));
+
+  state.kbjuTarget = { kcal, p, f, c };
+  localStorage.setItem('planer_kbju_target', JSON.stringify(state.kbjuTarget));
+  renderFoodSection();
+  showToast(`Норма рассчитана: ${kcal} ккал/день`);
+}
+
+function renderFoodSection() {
+  const habitsTab = document.getElementById('tab-habits');
+  if (!habitsTab) return;
+
+  let box = document.getElementById('food-kbju-container');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'food-kbju-container';
+    box.className = 'card';
+    box.style.marginBottom = '16px';
+    const focusBox = document.getElementById('focus-goals-container');
+    if (focusBox && focusBox.nextSibling) habitsTab.insertBefore(box, focusBox.nextSibling);
+    else habitsTab.insertBefore(box, habitsTab.firstChild);
+  }
+
+  const dayFood = state.foodLogs.filter(f => f.log_date === state.selectedDate);
+  const sum = dayFood.reduce((acc, item) => ({
+    kcal: acc.kcal + (Number(item.kcal) || 0),
+    p: acc.p + (Number(item.protein) || 0),
+    f: acc.f + (Number(item.fat) || 0),
+    c: acc.c + (Number(item.carbs) || 0)
+  }), { kcal: 0, p: 0, f: 0, c: 0 });
+
+  const trg = state.kbjuTarget;
+  const pct = Math.min(100, Math.round((sum.kcal / (trg.kcal || 2000)) * 100));
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0;">🥗 КБЖУ за день (${formatDateRu(state.selectedDate)})</h3>
+        <div class="muted" style="margin:2px 0 0;">База продуктов (1 500+ блюд + добавленные в БД)</div>
+      </div>
+      <button type="button" id="btn-calc-kbju-norm" class="btn-secondary btn-xs">⚙️ Норма</button>
+    </div>
+
+    <div style="font-size:14px;margin-bottom:6px;">
+      <strong>${Math.round(sum.kcal)}</strong> / ${trg.kcal} ккал (${pct}%) •
+      <span class="muted">Б: ${Math.round(sum.p)}/${trg.p}г • Ж: ${Math.round(sum.f)}/${trg.f}г • У: ${Math.round(sum.c)}/${trg.c}г</span>
+    </div>
+    <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:12px;">
+      <div style="height:100%;width:${pct}%;background:${sum.kcal > trg.kcal ? '#ef4444' : 'var(--accent)'};"></div>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <input type="text" id="off-search-input" placeholder="Поиск продукта (творог, борщ, курица, воппер)..." style="flex:1 1 200px;" />
+      <button type="button" id="off-add-custom-btn" class="btn-secondary btn-sm">+ Добавить</button>
+    </div>
+    <div id="off-search-results" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;">
+      ${dayFood.map(item => `
+        <div class="settings-item" data-flid="${item.id}">
+          <div>
+            <strong>${item.title}</strong> (${item.grams} г)
+            <div class="muted" style="margin:0;">${Math.round(item.kcal)} ккал • Б ${item.protein}г / Ж ${item.fat}г / У ${item.carbs}г</div>
+          </div>
+          <button type="button" class="mini-icon-btn danger fl-del">✕</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-calc-kbju-norm')?.addEventListener('click', calcKbjuNormModal);
+
+  const runSearch = async () => {
+    const q = document.getElementById('off-search-input')?.value.trim().toLowerCase();
+    const resBox = document.getElementById('off-search-results');
+    if (!q || q.length < 2 || !resBox) {
+      if (resBox) resBox.innerHTML = '';
+      return;
+    }
+
+    const csvFoods = await getFoodsRu();
+    const found = [
+      ...(state.customFoods || []).filter(item => item.n.toLowerCase().includes(q)),
+      ...csvFoods.filter(item => item.n.toLowerCase().includes(q))
+    ].slice(0, 10);
+
+    if (!found.length) {
+      resBox.innerHTML = '<div class="muted">Не найдено. Нажмите «+ Добавить», чтобы сохранить продукт в БД.</div>';
+      return;
+    }
+
+    resBox.innerHTML = found.map((item, i) => `
+      <div class="mention-item" style="display:flex;justify-content:space-between;align-items:center;" data-pidx="${i}">
+        <div>
+          <strong>${item.n}</strong>
+          <div class="muted" style="margin:0;">На 100г: ${item.k} ккал (Б:${item.p} Ж:${item.f} У:${item.c})</div>
+        </div>
+        <button type="button" class="btn-secondary btn-xs">+ Съел</button>
+      </div>
+    `).join('');
+
+    resBox.querySelectorAll('.mention-item').forEach(el => {
+      el.addEventListener('click', async () => {
+        const item = found[Number(el.dataset.pidx)];
+        const grams = Number(prompt(`Сколько грамм съели (${item.n})?`, '150') || 0);
+        if (!grams) return;
+        const mult = grams / 100;
+        const entry = {
+          id: crypto.randomUUID(),
+          user_id: state.user.id,
+          log_date: state.selectedDate,
+          title: item.n,
+          grams,
+          kcal: Math.round(item.k * mult),
+          protein: Math.round(item.p * mult * 10) / 10,
+          fat: Math.round(item.f * mult * 10) / 10,
+          carbs: Math.round(item.c * mult * 10) / 10
+        };
+        state.foodLogs.push(entry);
+        resBox.innerHTML = '';
+        saveCache();
+        renderFoodSection();
+        await sb.from('food_logs').insert(entry);
+      });
+    });
+  };
+
+  document.getElementById('off-search-input')?.addEventListener('input', runSearch);
+
+  document.getElementById('off-add-custom-btn')?.addEventListener('click', async () => {
+    const title = prompt('Название нового продукта / блюда (на 100 г):', '');
+    if (!title || !title.trim()) return;
+    const k = Number(prompt('Калорийность на 100 г (ккал):', '150') || 0);
+    const p = Number(prompt('Белки на 100 г (г):', '10') || 0);
+    const f = Number(prompt('Жиры на 100 г (г):', '5') || 0);
+    const c = Number(prompt('Углеводы на 100 г (г):', '15') || 0);
+
+    const newFood = { n: title.trim(), k, p, f, c };
+    state.customFoods = [newFood, ...(state.customFoods || [])];
+    localStorage.setItem('planer_custom_foods', JSON.stringify(state.customFoods));
+
+    const { error: cfErr } = await sb.from('custom_foods').insert({
+      user_id: state.user.id,
+      name: newFood.n,
+      kcal: k,
+      protein: p,
+      fat: f,
+      carbs: c
+    });
+    if (cfErr) showToast('Ошибка записи в БД: ' + cfErr.message);
+    else showToast(`«${newFood.n}» сохранено в БД!`);
+
+    const grams = Number(prompt(`Записать в дневник сегодня? Укажите граммы (или 0, чтобы только сохранить в БД):`, '150') || 0);
+    if (grams > 0) {
+      const mult = grams / 100;
+      const entry = {
+        id: crypto.randomUUID(),
+        user_id: state.user.id,
+        log_date: state.selectedDate,
+        title: newFood.n,
+        grams,
+        kcal: Math.round(k * mult),
+        protein: Math.round(p * mult * 10) / 10,
+        fat: Math.round(f * mult * 10) / 10,
+        carbs: Math.round(c * mult * 10) / 10
+      };
+      state.foodLogs.push(entry);
+      saveCache();
+      renderFoodSection();
+      await sb.from('food_logs').insert(entry);
+    }
+  });
+
+  box.querySelectorAll('.fl-del').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.closest('[data-flid]').dataset.flid;
+      state.foodLogs = state.foodLogs.filter(x => x.id !== id);
+      saveCache();
+      renderFoodSection();
+      await sb.from('food_logs').delete().eq('id', id);
+    });
+  });
+}
+
 function renderHabits() {
   renderFocusSection();
   renderFoodSection();
@@ -1229,6 +1487,37 @@ function renderSettings() {
   if (cBox) {
     cBox.innerHTML = state.categories.map((c, idx) => `<button type="button" class="chip active" data-idx="${idx}">${c.name} ✕</button>`).join('');
     cBox.querySelectorAll('button[data-idx]').forEach(btn => btn.addEventListener('click', async () => { state.categories.splice(Number(btn.dataset.idx), 1); saveCache(); renderSettings(); renderBudget(); await sb.from('profiles').update({ budget_categories: state.categories }).eq('id', state.user.id); }));
+  }
+  const secBox = document.querySelector('#tab-settings .settings-actions-stack');
+  if (secBox && !document.getElementById('btn-export-merged-foods') && state.user?.email === 'apzbm@mail.ru') {
+    const btn = document.createElement('button');
+    btn.id = 'btn-export-merged-foods';
+    btn.type = 'button';
+    btn.className = 'btn-secondary full-width';
+    btn.textContent = '🥗 Скачать объединённый foods_ru.csv (БД + файл)';
+    btn.addEventListener('click', async () => {
+      const csvFoods = await getFoodsRu();
+      const { data: cfData } = await sb.from('custom_foods').select('*');
+      const dbFoods = (cfData || []).map(x => ({ n: x.name, p: Number(x.protein) || 0, f: Number(x.fat) || 0, c: Number(x.carbs) || 0, k: Math.round(Number(x.kcal) || 0) }));
+      const seen = new Set();
+      const merged = [...dbFoods, ...csvFoods].filter(item => {
+        const key = item.n.trim().toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const lines = ['Продукт,Белки,Жиры,Углеводы,Калорийность'];
+      merged.forEach(item => {
+        const safeName = item.n.includes(',') ? `"${item.n}"` : item.n;
+        lines.push(`${safeName},${item.p},${item.f},${item.c},${item.k}`);
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+      a.download = 'foods_ru.csv';
+      a.click();
+      showToast(`Скачан объединённый foods_ru.csv (${merged.length} продуктов)!`);
+    });
+    secBox.insertBefore(btn, secBox.firstChild);
   }
 }
 
