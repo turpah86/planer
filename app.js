@@ -1291,153 +1291,178 @@ async function selectActiveGroup(gid) {
   renderAll();
 }
 
+async function selectActiveGroup(gid) {
+  localStorage.setItem('planer_active_group_id', gid);
+  state.group = null;
+  await renderGroup();
+}
+
 async function renderGroup() {
   const noGroup = document.getElementById('no-group-box');
   const activeGroup = document.getElementById('active-group-box');
-  if (!noGroup || !activeGroup) return;
+  if (!noGroup || !activeGroup || !state.user) return;
 
-  if (!state.group && state.user) {
+  try {
     const { data: gm } = await sb.from('group_members').select('group_id, role').eq('user_id', state.user.id);
-    if (gm && gm.length > 0) {
-      const { data: grps } = await sb.from('groups').select('*').in('id', gm.map(x => x.group_id));
-      if (grps && grps.length > 0) {
-        state.allGroups = grps.map(g => ({ ...g, my_role: gm.find(x => x.group_id === g.id)?.role || 'editor' }));
-        const savedId = localStorage.getItem('planer_active_group_id');
-        state.group = state.allGroups.find(g => g.id === savedId) || state.allGroups[0];
-        return selectActiveGroup(state.group.id);
+    if (!gm || gm.length === 0) {
+      state.allGroups = [];
+      state.group = null;
+      noGroup.classList.remove('hidden');
+      activeGroup.classList.add('hidden');
+      return;
+    }
+
+    const { data: grps } = await sb.from('groups').select('*').in('id', gm.map(x => x.group_id));
+    state.allGroups = (grps || []).map(g => ({
+      ...g,
+      my_role: gm.find(x => x.group_id === g.id)?.role || 'editor'
+    }));
+
+    const savedId = localStorage.getItem('planer_active_group_id');
+    state.group = state.allGroups.find(g => g.id === savedId) || state.allGroups[0] || null;
+
+    if (!state.group) {
+      noGroup.classList.remove('hidden');
+      activeGroup.classList.add('hidden');
+      return;
+    }
+
+    noGroup.classList.add('hidden');
+    activeGroup.classList.remove('hidden');
+
+    const { data: allMem } = await sb.from('group_members').select('id, user_id, role').eq('group_id', state.group.id);
+    const userIds = (allMem || []).map(m => m.user_id);
+    const { data: profs } = userIds.length
+      ? await sb.from('profiles').select('id, full_name, email').in('id', userIds)
+      : { data: [] };
+
+    state.members = (allMem || []).map(m => ({
+      ...m,
+      profile: (profs || []).find(p => p.id === m.user_id) || { full_name: 'Участник', email: '' }
+    }));
+
+    let switcherBox = document.getElementById('my-groups-switcher');
+    if (!switcherBox) {
+      switcherBox = document.createElement('div');
+      switcherBox.id = 'my-groups-switcher';
+      switcherBox.style.cssText = 'margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);';
+      activeGroup.insertBefore(switcherBox, activeGroup.firstChild);
+    }
+
+    switcherBox.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="font-size:13px;">Мои группы (${state.allGroups.length})</strong>
+        <button type="button" id="btn-create-extra-group" class="btn-secondary btn-xs">+ Новая группа</button>
+      </div>
+      <div class="chips-grid" style="margin-bottom:0;">
+        ${state.allGroups.map(g => {
+          const adm = g.owner_id === state.user.id || g.my_role === 'admin';
+          return `<button type="button" class="chip ${g.id === state.group.id ? 'active' : ''}" data-gid="${g.id}">
+            ${adm ? '👑' : '👤'} ${g.name}
+          </button>`;
+        }).join('')}
+      </div>
+    `;
+
+    switcherBox.querySelectorAll('button[data-gid]').forEach(btn => {
+      btn.addEventListener('click', () => selectActiveGroup(btn.dataset.gid));
+    });
+
+    document.getElementById('btn-create-extra-group').addEventListener('click', async () => {
+      const name = prompt('Название новой группы:');
+      if (!name || !name.trim()) return;
+      const inviteCode = Math.random().toString(36).substring(2, 10);
+      const { data: grp, error } = await sb.from('groups').insert({
+        name: name.trim(),
+        owner_id: state.user.id,
+        invite_code: inviteCode
+      }).select().single();
+      if (!error && grp) {
+        await sb.from('group_members').insert({ group_id: grp.id, user_id: state.user.id, role: 'admin' });
+        localStorage.setItem('planer_active_group_id', grp.id);
+        showToast('Новая группа создана!');
+        await renderGroup();
+      }
+    });
+
+    const gTitle = document.getElementById('group-title-display');
+    const rBadge = document.getElementById('my-group-role-badge');
+    const invCtrl = document.getElementById('admin-invite-controls');
+    if (gTitle) gTitle.textContent = state.group.name;
+    const isAdmin = state.group.owner_id === state.user.id || state.group.my_role === 'admin';
+    if (rBadge) rBadge.textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
+
+    if (invCtrl) {
+      invCtrl.classList.toggle('hidden', !isAdmin);
+      if (isAdmin && !document.getElementById('invite-link-box')) {
+        const linkBox = document.createElement('div');
+        linkBox.id = 'invite-link-box';
+        linkBox.style.cssText = 'margin-top:12px;padding-top:12px;border-top:1px solid var(--border);';
+        linkBox.innerHTML = `
+          <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Быстрая ссылка-приглашение</div>
+          <div class="btn-row" style="margin-top:0;">
+            <button type="button" id="copy-invite-link-btn" class="btn-secondary btn-sm">🔗 Скопировать ссылку</button>
+            <button type="button" id="reset-invite-link-btn" class="btn-ghost btn-sm">🔄 Сбросить</button>
+          </div>
+        `;
+        invCtrl.appendChild(linkBox);
+
+        document.getElementById('copy-invite-link-btn').addEventListener('click', async () => {
+          let code = state.group.invite_code;
+          if (!code) {
+            code = Math.random().toString(36).substring(2, 10);
+            await sb.from('groups').update({ invite_code: code }).eq('id', state.group.id);
+            state.group.invite_code = code;
+          }
+          const url = `${window.location.origin}${window.location.pathname}?invite=${code}`;
+          await navigator.clipboard.writeText(url);
+          showToast('Ссылка-приглашение скопирована!');
+        });
+
+        document.getElementById('reset-invite-link-btn').addEventListener('click', async () => {
+          const newCode = Math.random().toString(36).substring(2, 10);
+          await sb.from('groups').update({ invite_code: newCode }).eq('id', state.group.id);
+          state.group.invite_code = newCode;
+          showToast('Старая ссылка отключена, создана новая');
+        });
       }
     }
-  }
 
-  if (!state.group) {
-    noGroup.classList.remove('hidden');
-    activeGroup.classList.add('hidden');
-    return;
-  }
-
-  noGroup.classList.add('hidden');
-  activeGroup.classList.remove('hidden');
-
-  let switcherBox = document.getElementById('my-groups-switcher');
-  if (!switcherBox) {
-    switcherBox = document.createElement('div');
-    switcherBox.id = 'my-groups-switcher';
-    switcherBox.style.marginBottom = '14px';
-    switcherBox.style.paddingBottom = '12px';
-    switcherBox.style.borderBottom = '1px solid var(--border)';
-    activeGroup.insertBefore(switcherBox, activeGroup.firstChild);
-  }
-
-  const groupsList = state.allGroups || [state.group];
-  switcherBox.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong style="font-size:13px;">Мои группы (${groupsList.length})</strong>
-      <button type="button" id="btn-create-extra-group" class="btn-secondary btn-xs">+ Новая группа</button>
-    </div>
-    <div class="chips-grid" style="margin-bottom:0;">
-      ${groupsList.map(g => {
-        const adm = g.owner_id === state.user?.id || g.my_role === 'admin';
-        return `<button type="button" class="chip ${g.id === state.group.id ? 'active' : ''}" data-gid="${g.id}">
-          ${adm ? '👑' : '👤'} ${g.name}
-        </button>`;
-      }).join('')}
-    </div>
-  `;
-
-  switcherBox.querySelectorAll('button[data-gid]').forEach(btn => {
-    btn.addEventListener('click', () => selectActiveGroup(btn.dataset.gid));
-  });
-  document.getElementById('btn-create-extra-group').addEventListener('click', async () => {
-    const name = prompt('Название новой группы:');
-    if (!name || !name.trim()) return;
-    const inviteCode = Math.random().toString(36).substring(2, 10);
-    const { data: grp, error } = await sb.from('groups').insert({
-      name: name.trim(),
-      owner_id: state.user.id,
-      invite_code: inviteCode
-    }).select().single();
-    if (!error && grp) {
-      await sb.from('group_members').insert({ group_id: grp.id, user_id: state.user.id, role: 'admin' });
-      localStorage.setItem('planer_active_group_id', grp.id);
-      showToast('Новая группа создана!');
-      await loadUserData();
-    }
-  });
-
-  const gTitle = document.getElementById('group-title-display');
-  const rBadge = document.getElementById('my-group-role-badge');
-  const invCtrl = document.getElementById('admin-invite-controls');
-  if (gTitle) gTitle.textContent = state.group.name;
-  const isAdmin = state.group.owner_id === state.user?.id || state.group.my_role === 'admin';
-  if (rBadge) rBadge.textContent = isAdmin ? '👑 Администратор' : '👤 Участник';
-  if (invCtrl) {
-    invCtrl.classList.toggle('hidden', !isAdmin);
-    if (isAdmin && !document.getElementById('invite-link-box')) {
-      const linkBox = document.createElement('div');
-      linkBox.id = 'invite-link-box';
-      linkBox.style.marginTop = '12px';
-      linkBox.style.paddingTop = '12px';
-      linkBox.style.borderTop = '1px solid var(--border)';
-      linkBox.innerHTML = `
-        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Быстрая ссылка-приглашение</div>
-        <div class="btn-row" style="margin-top:0;">
-          <button type="button" id="copy-invite-link-btn" class="btn-secondary btn-sm">🔗 Скопировать ссылку</button>
-          <button type="button" id="reset-invite-link-btn" class="btn-ghost btn-sm">🔄 Сбросить</button>
+    const list = document.getElementById('group-members-list');
+    if (list) {
+      list.innerHTML = state.members.map(m => `
+        <div class="member-item">
+          <div>
+            <strong>${m.profile?.full_name || 'Участник'}</strong>
+            <div class="muted" style="margin:0;">${m.profile?.email || ''} • ${m.role}</div>
+          </div>
+          ${isAdmin && m.user_id !== state.user.id ? `<button type="button" class="btn-danger btn-xs" data-mid="${m.id}">Удалить</button>` : ''}
+          ${!isAdmin && m.user_id === state.user.id ? `<button type="button" class="btn-danger btn-xs" data-leave="${m.id}">Выйти</button>` : ''}
         </div>
-      `;
-      invCtrl.appendChild(linkBox);
+      `).join('');
 
-      document.getElementById('copy-invite-link-btn').addEventListener('click', async () => {
-        let code = state.group.invite_code;
-        if (!code) {
-          code = Math.random().toString(36).substring(2, 10);
-          await sb.from('groups').update({ invite_code: code }).eq('id', state.group.id);
-          state.group.invite_code = code;
-        }
-        const url = `${window.location.origin}${window.location.pathname}?invite=${code}`;
-        await navigator.clipboard.writeText(url);
-        showToast('Ссылка-приглашение скопирована!');
+      list.querySelectorAll('button[data-mid]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await sb.from('group_members').delete().eq('id', btn.dataset.mid);
+          showToast('Участник удален');
+          await renderGroup();
+        });
       });
 
-      document.getElementById('reset-invite-link-btn').addEventListener('click', async () => {
-        const newCode = Math.random().toString(36).substring(2, 10);
-        await sb.from('groups').update({ invite_code: newCode }).eq('id', state.group.id);
-        state.group.invite_code = newCode;
-        showToast('Старая ссылка отключена, создана новая');
+      list.querySelectorAll('button[data-leave]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await sb.from('group_members').delete().eq('id', btn.dataset.leave);
+          localStorage.removeItem('planer_active_group_id');
+          showToast('Вы вышли из группы');
+          await renderGroup();
+        });
       });
     }
+  } catch (err) {
+    console.error('Ошибка загрузки групп:', err);
   }
-
-  const list = document.getElementById('group-members-list');
-  if (!list) return;
-  list.innerHTML = state.members.map(m => `
-    <div class="member-item">
-      <div>
-        <strong>${m.profile?.full_name || 'Участник'}</strong>
-        <div class="muted" style="margin:0;">${m.profile?.email || ''} • ${m.role}</div>
-      </div>
-      ${isAdmin && m.user_id !== state.user.id ? `<button type="button" class="btn-danger btn-xs" data-mid="${m.id}">Удалить</button>` : ''}
-      ${!isAdmin && m.user_id === state.user.id ? `<button type="button" class="btn-danger btn-xs" data-leave="${m.id}">Выйти</button>` : ''}
-    </div>
-  `).join('');
-
-  list.querySelectorAll('button[data-mid]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      await sb.from('group_members').delete().eq('id', btn.dataset.mid);
-      showToast('Участник удален');
-      await selectActiveGroup(state.group.id);
-    });
-  });
-
-  list.querySelectorAll('button[data-leave]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      await sb.from('group_members').delete().eq('id', btn.dataset.leave);
-      localStorage.removeItem('planer_active_group_id');
-      showToast('Вы вышли из группы');
-      await loadUserData();
-    });
-  });
 }
+
 
 
 function renderThemePills() {
