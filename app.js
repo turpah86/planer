@@ -243,6 +243,7 @@ async function loadUserData() {
     if (txRes.data) state.transactions = txRes.data;
 
     await loadFocusGoals();
+    await loadFoodLogs();
     showScreen('app-screen');
     await renderGroup();
     saveCache();
@@ -981,8 +982,200 @@ function renderFocusSection() {
   });
 }
 
+state.foodLogs = state.foodLogs || [];
+state.kbjuTarget = JSON.parse(localStorage.getItem('planer_kbju_target') || '{"kcal":2000,"p":130,"f":65,"c":220}');
+
+async function loadFoodLogs() {
+  if (!state.user) return;
+  const { data } = await sb.from('food_logs').select('*').order('created_at', { ascending: true });
+  if (data) {
+    state.foodLogs = data;
+    saveCache();
+  }
+}
+
+function calcKbjuNormModal() {
+  const sex = prompt('Ваш пол (м / ж):', 'м');
+  if (!sex) return;
+  const age = Number(prompt('Возраст (лет):', '32') || 30);
+  const height = Number(prompt('Рост (см):', '178') || 175);
+  const weight = Number(prompt('Текущий вес (кг):', '82') || 75);
+  const goal = prompt('Цель:\n1 — Сбросить вес (-15% ккал)\n2 — Поддерживать вес\n3 — Набрать массу (+15% ккал)', '1');
+
+  let bmr = (10 * weight) + (6.25 * height) - (5 * age) + (sex.trim().toLowerCase().startsWith('ж') ? -161 : 5);
+  let tdee = bmr * 1.375;
+  if (goal === '1') tdee *= 0.85;
+  if (goal === '3') tdee *= 1.15;
+
+  const kcal = Math.round(tdee);
+  const p = Math.round(weight * 1.6);
+  const f = Math.round(weight * 0.9);
+  const c = Math.max(50, Math.round((kcal - (p * 4 + f * 9)) / 4));
+
+  state.kbjuTarget = { kcal, p, f, c };
+  localStorage.setItem('planer_kbju_target', JSON.stringify(state.kbjuTarget));
+  renderFoodSection();
+  showToast(`Норма рассчитана: ${kcal} ккал/день`);
+}
+
+function renderFoodSection() {
+  const habitsTab = document.getElementById('tab-habits');
+  if (!habitsTab) return;
+
+  let box = document.getElementById('food-kbju-container');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'food-kbju-container';
+    box.className = 'card';
+    box.style.marginBottom = '16px';
+    const focusBox = document.getElementById('focus-goals-container');
+    if (focusBox && focusBox.nextSibling) habitsTab.insertBefore(box, focusBox.nextSibling);
+    else habitsTab.insertBefore(box, habitsTab.firstChild);
+  }
+
+  const dayFood = state.foodLogs.filter(f => f.log_date === state.selectedDate);
+  const sum = dayFood.reduce((acc, item) => ({
+    kcal: acc.kcal + (Number(item.kcal) || 0),
+    p: acc.p + (Number(item.protein) || 0),
+    f: acc.f + (Number(item.fat) || 0),
+    c: acc.c + (Number(item.carbs) || 0)
+  }), { kcal: 0, p: 0, f: 0, c: 0 });
+
+  const trg = state.kbjuTarget;
+  const pct = Math.min(100, Math.round((sum.kcal / (trg.kcal || 2000)) * 100));
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0;">🥗 КБЖУ за день (${formatDateRu(state.selectedDate)})</h3>
+        <div class="muted" style="margin:2px 0 0;">Поиск по базе Open Food Facts</div>
+      </div>
+      <button type="button" id="btn-calc-kbju-norm" class="btn-secondary btn-xs">⚙️ Норма</button>
+    </div>
+
+    <div style="font-size:14px;margin-bottom:6px;">
+      <strong>${Math.round(sum.kcal)}</strong> / ${trg.kcal} ккал (${pct}%) •
+      <span class="muted">Б: ${Math.round(sum.p)}/${trg.p}г • Ж: ${Math.round(sum.f)}/${trg.f}г • У: ${Math.round(sum.c)}/${trg.c}г</span>
+    </div>
+    <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-bottom:12px;">
+      <div style="height:100%;width:${pct}%;background:${sum.kcal > trg.kcal ? '#ef4444' : 'var(--accent)'};"></div>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <input type="text" id="off-search-input" placeholder="Продукт (творог, банан, курица)..." style="flex:1 1 200px;" />
+      <button type="button" id="off-search-btn" class="btn-primary btn-sm">Найти</button>
+      <button type="button" id="off-manual-btn" class="btn-ghost btn-sm">+ Вручную</button>
+    </div>
+    <div id="off-search-results" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;">
+      ${dayFood.map(item => `
+        <div class="settings-item" data-flid="${item.id}">
+          <div>
+            <strong>${item.title}</strong> (${item.grams} г)
+            <div class="muted" style="margin:0;">${Math.round(item.kcal)} ккал • Б ${item.protein}г / Ж ${item.fat}г / У ${item.carbs}г</div>
+          </div>
+          <button type="button" class="mini-icon-btn danger fl-del">✕</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-calc-kbju-norm')?.addEventListener('click', calcKbjuNormModal);
+
+  const runSearch = async () => {
+    const q = document.getElementById('off-search-input')?.value.trim();
+    const resBox = document.getElementById('off-search-results');
+    if (!q || !resBox) return;
+    resBox.innerHTML = '<div class="muted">Ищем в базе Open Food Facts...</div>';
+    try {
+      const url = `https://openfoodfacts.org{encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=6&fields=product_name,product_name_ru,nutriments`;
+      const resp = await fetch(url);
+      const json = await resp.json();
+      const items = (json.products || []).filter(p => p.nutriments && (p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal']));
+      if (!items.length) {
+        resBox.innerHTML = '<div class="muted">Ничего не найдено. Нажмите «+ Вручную», чтобы записать блюдо.</div>';
+        return;
+      }
+      resBox.innerHTML = items.map((p, i) => {
+        const name = p.product_name_ru || p.product_name || q;
+        const k = Math.round(Number(p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal'] || 0));
+        const pr = Math.round(Number(p.nutriments.proteins_100g || 0) * 10) / 10;
+        const ft = Math.round(Number(p.nutriments.fat_100g || 0) * 10) / 10;
+        const cb = Math.round(Number(p.nutriments.carbohydrates_100g || 0) * 10) / 10;
+        return `
+          <div class="mention-item" style="display:flex;justify-content:space-between;align-items:center;" data-pidx="${i}">
+            <div>
+              <strong>${name}</strong>
+              <div class="muted" style="margin:0;">На 100г: ${k} ккал (Б:${pr} Ж:${ft} У:${cb})</div>
+            </div>
+            <button type="button" class="btn-secondary btn-xs">+ Добавить</button>
+          </div>
+        `;
+      }).join('');
+
+      resBox.querySelectorAll('.mention-item').forEach(el => {
+        el.addEventListener('click', async () => {
+          const p = items[Number(el.dataset.pidx)];
+          const name = p.product_name_ru || p.product_name || q;
+          const grams = Number(prompt(`Сколько грамм съели (${name})?`, '150') || 0);
+          if (!grams) return;
+          const mult = grams / 100;
+          const k100 = Number(p.nutriments['energy-kcal_100g'] || p.nutriments['energy-kcal'] || 0);
+          const entry = {
+            id: crypto.randomUUID(),
+            user_id: state.user.id,
+            log_date: state.selectedDate,
+            title: name,
+            grams,
+            kcal: Math.round(k100 * mult),
+            protein: Math.round(Number(p.nutriments.proteins_100g || 0) * mult * 10) / 10,
+            fat: Math.round(Number(p.nutriments.fat_100g || 0) * mult * 10) / 10,
+            carbs: Math.round(Number(p.nutriments.carbohydrates_100g || 0) * mult * 10) / 10
+          };
+          state.foodLogs.push(entry);
+          resBox.innerHTML = '';
+          saveCache();
+          renderFoodSection();
+          await sb.from('food_logs').insert(entry);
+        });
+      });
+    } catch (e) {
+      resBox.innerHTML = '<div class="muted">Ошибка связи с базой. Используйте «+ Вручную».</div>';
+    }
+  };
+
+  document.getElementById('off-search-btn')?.addEventListener('click', runSearch);
+  document.getElementById('off-search-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+
+  document.getElementById('off-manual-btn')?.addEventListener('click', async () => {
+    const title = prompt('Название блюда / продукта:', 'Обед');
+    if (!title) return;
+    const kcal = Number(prompt('Калорийность порции (ккал):', '450') || 0);
+    const protein = Number(prompt('Белки (г, можно 0):', '25') || 0);
+    const fat = Number(prompt('Жиры (г, можно 0):', '15') || 0);
+    const carbs = Number(prompt('Углеводы (г, можно 0):', '45') || 0);
+    const entry = { id: crypto.randomUUID(), user_id: state.user.id, log_date: state.selectedDate, title: title.trim(), grams: 100, kcal, protein, fat, carbs };
+    state.foodLogs.push(entry);
+    saveCache();
+    renderFoodSection();
+    await sb.from('food_logs').insert(entry);
+  });
+
+  box.querySelectorAll('.fl-del').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.closest('[data-flid]').dataset.flid;
+      state.foodLogs = state.foodLogs.filter(x => x.id !== id);
+      saveCache();
+      renderFoodSection();
+      await sb.from('food_logs').delete().eq('id', id);
+    });
+  });
+}
+
 function renderHabits() {
   renderFocusSection();
+  renderFoodSection();
   const active = state.habits.filter(h => h.is_active !== false);
   const matrix = document.getElementById('habits-matrix');
   if (matrix) {
