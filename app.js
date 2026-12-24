@@ -666,8 +666,13 @@ function renderAll() {
 function renderPlanner() {
   if (document.getElementById('header-month-label')) document.getElementById('header-month-label').textContent = getMonthNameRu(state.selectedDate);
   const weekEnd = addDays(state.weekStart, 6);
-  if (document.getElementById('week-range-title')) document.getElementById('week-range-title').textContent = `${formatDateRu(state.weekStart)} — ${formatDateRu(weekEnd)} 2027`;
-  if (document.getElementById('week-number-subtitle')) document.getElementById('week-number-subtitle').textContent = `Неделя ${getWeekNumber2027(state.weekStart)} из 52`;
+  if (document.getElementById('week-range-title')) document.getElementById('week-range-title').textContent = `${formatDateRu(state.weekStart)} — ${formatDateRu(weekEnd)} ${weekEnd.slice(0, 4)}`;
+  if (document.getElementById('week-number-subtitle')) {
+    const startOfYear = new Date(state.weekStart.slice(0, 4) + '-01-01T12:00:00Z');
+    const cur = new Date(state.weekStart + 'T12:00:00Z');
+    const wNum = Math.max(1, Math.min(53, Math.ceil(((cur - startOfYear) / 86400000 + startOfYear.getUTCDay() + 1) / 7)));
+    document.getElementById('week-number-subtitle').textContent = `Неделя ${wNum} • ${state.weekStart.slice(0, 4)} год`;
+  }
 
   const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const strip = document.getElementById('days-strip');
